@@ -52,6 +52,16 @@ button.big:hover{background:#ff8f3d}
 .card button.buy:disabled{opacity:.45;cursor:not-allowed}
 .card button.eq{background:var(--acc);box-shadow:0 .25em 0 #8a3a00}
 #bBack{margin-top:.7em}
+.tabs{display:flex;gap:.5em;width:100%;margin-bottom:.7em}
+.tabs button{flex:1;font-size:1em;background:#15113a;box-shadow:none}
+.tabs button.act{background:var(--acc);box-shadow:0 .2em 0 #8a3a00}
+#grid.ups{grid-template-columns:minmax(0,1fr);align-content:start}
+.up{flex-direction:row;text-align:right;gap:.8em;padding:.7em}
+.up canvas{width:4em;height:4em;flex:none;background:#0b0826;border-radius:.6em}
+.up .info{flex:1;display:flex;flex-direction:column;gap:.2em}
+.up .ds{font-size:.82em;color:#b9b2e8;line-height:1.35}
+.pips{display:flex;gap:.25em}.pips i{width:1.1em;height:.5em;border-radius:.2em;background:#2e2766}.pips i.f{background:var(--acc)}
+.up button{width:auto;flex:none;min-width:5.5em}
 #bPause{position:absolute;top:.45em;left:.45em;font-size:.9em;padding:.3em .7em;min-height:36px;background:rgba(42,33,96,.8)}
 #toast{position:absolute;left:50%;bottom:1em;transform:translateX(-50%);background:#2a2160;padding:.5em 1em;border-radius:.6em;font-weight:700;opacity:0;transition:opacity .3s;pointer-events:none}
 @media (prefers-reduced-motion:reduce){button{transition:none}}
@@ -70,14 +80,15 @@ button.big:hover{background:#ff8f3d}
     </div>
     <div class="bot">
       <button id="bPlay" class="big">שחק</button>
-      <button id="bShop">חנות סקינים</button>
-      <p class="hint">חצים או WASD — תזוזה לכל כיוון · המטוס יורה לבד<br>קח את קוביית ה־? לכוח מיוחד · בוס בכל שלב חמישי · P להפסקה<br>בטלפון: גרור את האצבע על המסך</p>
+      <div style="display:flex;gap:.5em"><button id="bShop">חנות סקינים</button><button id="bUps">שדרוגים</button></div>
+      <p class="hint">חצים או WASD — תזוזה לכל כיוון · המטוס יורה לבד<br>אסוף מטבעות מחלליות שהתפוצצו · קח את קוביית ה־? לכוח מיוחד · בוס בכל שלב חמישי · P להפסקה<br>בטלפון: גרור את האצבע על המסך</p>
       <p class="best">שיא: <b id="mBest">0</b> · השלב הכי גבוה: <b id="mLvl">0</b></p>
     </div>
   </div>
 
   <div id="shop" class="ov panel hidden">
     <header><h2>חנות</h2><div class="coins"><span class="coin"></span><b id="sCoins">0</b></div></header>
+    <div class="tabs"><button id="tSk" class="act">סקינים</button><button id="tUp">שדרוגים</button></div>
     <div id="grid"></div>
     <button id="bBack">חזרה</button>
   </div>
@@ -108,8 +119,9 @@ const W=540,H=820,MAXL=5;
 let dpr=1,scaleCss=1;
 
 /* ---------- save ---------- */
-let save={coins:0,owned:['classic'],skin:'classic',best:0,bestLvl:0};
+let save={coins:0,owned:['classic'],skin:'classic',best:0,bestLvl:0,up:{}};
 try{const s=JSON.parse(localStorage.getItem('spaceStorm_v1'));if(s)save=Object.assign(save,s);}catch(e){}
+save.up=Object.assign({magnet:0,engine:0,gun:0},save.up);
 const persist=()=>{try{localStorage.setItem('spaceStorm_v1',JSON.stringify(save));}catch(e){}};
 
 /* ---------- skins ---------- */
@@ -123,6 +135,23 @@ const SKINS=[
  {id:'gold',name:'זהב',price:600,body:'#ffd447',wing:'#c99212',trim:'#fff3b0',glass:'#5a3d00',flame:'#ffe680'},
  {id:'rainbow',name:'קשת',price:900,rainbow:true,body:'#fff',wing:'#fff',trim:'#fff',glass:'#1a1a40',flame:'#ffffff'}
 ];
+const UPS=[
+ {id:'magnet',name:'מגנט',ds:'מושך אליך מטבעות מכל החלליות שפוצצת — כל רמה ממרחק גדול יותר',prices:[50,100,180,300,450]},
+ {id:'engine',name:'מנועים',ds:'המטוס טס מהר יותר — כל רמה מוסיפה 15% מהירות',prices:[40,90,160,260,400]},
+ {id:'gun',name:'תותחים',ds:'יורה מהר יותר · מרמה 3 נוספים עוד שני תותחים באלכסון',prices:[80,150,250,380,550]}
+];
+const ulv=k=>save.up[k]||0;
+const magR=()=>ulv('magnet')?90+ulv('magnet')*60:0;
+function drawUpIcon(c,id){
+  c.clearRect(0,0,120,120);c.save();c.translate(60,60);c.lineCap='round';
+  if(id==='magnet'){c.lineWidth=18;c.strokeStyle='#ff3b5c';c.beginPath();c.arc(0,-4,26,Math.PI,0);c.stroke();
+    c.beginPath();c.moveTo(-26,-4);c.lineTo(-26,22);c.moveTo(26,-4);c.lineTo(26,22);c.stroke();
+    c.strokeStyle='#dfe6f0';c.lineCap='butt';c.beginPath();c.moveTo(-26,18);c.lineTo(-26,34);c.moveTo(26,18);c.lineTo(26,34);c.stroke();}
+  else if(id==='engine'){c.fillStyle='#ffb347';c.beginPath();c.moveTo(-14,10);c.lineTo(0,48);c.lineTo(14,10);c.fill();c.fillStyle='#fff';c.beginPath();c.moveTo(-6,10);c.lineTo(0,32);c.lineTo(6,10);c.fill();
+    c.fillStyle='#8a94a8';c.fillRect(-20,-34,40,44);c.fillStyle='#5a6378';c.fillRect(-20,-34,40,8);c.fillRect(-20,-14,40,6);c.fillStyle='#3a4050';c.fillRect(-14,10,28,6);}
+  else{for(const x of[-22,0,22]){c.fillStyle='#7df9ff';c.fillRect(x-4,-40,8,22);}c.fillStyle='#5aa9e6';c.fillRect(-30,0,60,26);c.fillStyle='#3d7fb5';for(const x of[-22,0,22])c.fillRect(x-5,-14,10,16);}
+  c.restore();
+}
 const skin=()=>SKINS.find(s=>s.id===save.skin)||SKINS[0];
 
 function drawPlane(c,x,y,sk,t,sc=1){
@@ -187,7 +216,7 @@ function drawBoss(c,b,t){
 
 /* ---------- state ---------- */
 let state='menu',T=0,last=0,shake=0;
-let P,G,bullets,ebullets,enemies,parts,boxes,floats,boss;
+let P,G,drops=[],bullets,ebullets,enemies,parts,boxes,floats,boss;
 const keys={};
 const stars=[[],[],[]];
 for(let l=0;l<3;l++)for(let i=0;i<(l===0?70:l===1?40:18);i++)stars[l].push({x:Math.random()*W,y:Math.random()*H});
@@ -199,7 +228,7 @@ const PCOL={shield:'#5ad1ff',spread:'#ffd23f',laser:'#ff4fd8'};
 function newGame(){
   P={x:W/2,y:H-120,lives:MAXL,inv:0,fireT:0,spreadT:0,pw:{shield:0,spread:0,laser:0}};
   G={level:0,score:0,coins:0,toKill:0,spawned:0,resolved:0,spawnT:0,banner:{text:'',t:0},clearT:-1,boxT:rnd(6,9),minionT:3,bossPending:false};
-  bullets=[];ebullets=[];enemies=[];parts=[];boxes=[];floats=[];boss=null;
+  bullets=[];ebullets=[];enemies=[];parts=[];boxes=[];floats=[];drops=[];boss=null;
   startLevel(1);
 }
 function startLevel(n){
@@ -224,11 +253,11 @@ function explode(x,y,col,n=18,sp=220){
 function float(x,y,text,col='#ffd23f',big){floats.push({x,y,text,col,t:1.1,big});}
 function killEnemy(e){
   const t=TYPES[e.type];explode(e.x,e.y,t.col,e.type==='tank'?32:18);
-  G.score+=t.score*G.level;G.coins+=t.coin;save.coins+=t.coin;
-  float(e.x,e.y,'+'+t.coin);
+  G.score+=t.score*G.level;dropCoins(e.x,e.y,t.coin,1);
   if(e.counted)G.resolved++;
   shake=Math.max(shake,e.type==='tank'?.15:.05);
 }
+function dropCoins(x,y,n,v){for(let i=0;i<n;i++){const a=rnd(-2.6,-.5);drops.push({x,y,vx:Math.cos(a)*rnd(40,140),vy:Math.sin(a)*rnd(60,160),v,t:0});}}
 function hurt(){
   if(P.inv>0||P.pw.shield>0||state!=='play')return;
   P.lives--;P.inv=1.8;shake=.35;explode(P.x,P.y,'#ff7a1a',24);
@@ -246,11 +275,12 @@ function update(dt){
   let dx=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
   let dy=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);
   if(dx&&dy){dx*=.7071;dy*=.7071;}
-  P.x=clamp(P.x+dx*340*dt,32,W-32);P.y=clamp(P.y+dy*340*dt,100,H-40);
+  const sp=340*(1+.15*ulv('engine'));P.x=clamp(P.x+dx*sp*dt,32,W-32);P.y=clamp(P.y+dy*sp*dt,100,H-40);
   P.inv-=dt;for(const k in P.pw)P.pw[k]=Math.max(0,P.pw[k]-dt);
   // always firing
   P.fireT-=dt;
-  if(P.fireT<=0){P.fireT=.14;bullets.push({x:P.x-8,y:P.y-22,vx:0,vy:-760,c:'#7df9ff'},{x:P.x+8,y:P.y-22,vx:0,vy:-760,c:'#7df9ff'});}
+  if(P.fireT<=0){const g=ulv('gun');P.fireT=.14*(1-.09*g);bullets.push({x:P.x-8,y:P.y-22,vx:0,vy:-760,c:'#7df9ff'},{x:P.x+8,y:P.y-22,vx:0,vy:-760,c:'#7df9ff'});
+    if(g>=3)bullets.push({x:P.x-20,y:P.y,vx:-170,vy:-720,c:'#a9fcff'},{x:P.x+20,y:P.y,vx:170,vy:-720,c:'#a9fcff'});}
   if(P.pw.spread>0){P.spreadT-=dt;if(P.spreadT<=0){P.spreadT=.16;const off=T*2;for(let i=0;i<18;i++){const a=off+i*Math.PI*2/18;bullets.push({x:P.x,y:P.y,vx:Math.cos(a)*560,vy:Math.sin(a)*560,c:'#ffd23f'});}}}
   // spawning
   if(G.banner.t<=0&&G.clearT<0){
@@ -296,7 +326,7 @@ function update(dt){
   }
   if(boss&&boss.hp<=0){
     for(let i=0;i<6;i++)explode(boss.x+rnd(-80,80),boss.y+rnd(-30,30),i%2?'#ffd23f':'#ff5d73',30,320);
-    const c=40*boss.n;G.coins+=c;save.coins+=c;G.score+=1000*boss.n;float(boss.x,boss.y,'+'+c+' מטבעות','#ffd23f',true);
+    G.score+=1000*boss.n;dropCoins(boss.x,boss.y,20,2*boss.n);float(boss.x,boss.y,'בוס הושמד!','#ffd23f',true);
     shake=.6;boss=null;
     for(const e of enemies){if(!e.dead){e.dead=1;killEnemy(e);}}
     ebullets=[];
@@ -315,6 +345,15 @@ function update(dt){
   for(const b of boxes){b.t+=dt;b.y+=85*dt;b.x+=Math.sin(b.t*2)*30*dt;
     if(Math.hypot(b.x-P.x,b.y-P.y)<36){b.dead=1;const k=['shield','spread','laser'][Math.floor(Math.random()*3)];P.pw[k]=5;float(P.x,P.y-50,PNAME[k],PCOL[k],true);explode(b.x,b.y,PCOL[k],22);}
     if(b.y>H+40)b.dead=1;}
+  // coins
+  const mr=magR();
+  for(const d of drops){d.t+=dt;const dist=Math.hypot(P.x-d.x,P.y-d.y);
+    if(mr&&dist<mr&&d.t>.25){const k=(520+ (mr-dist)*2)/Math.max(dist,1);d.vx=(P.x-d.x)*k;d.vy=(P.y-d.y)*k;}
+    else{d.vy=Math.min(d.vy+260*dt,150);d.vx*=.97;}
+    d.x+=d.vx*dt;d.y+=d.vy*dt;
+    if(dist<28){d.dead=1;G.coins+=d.v;save.coins+=d.v;float(d.x,d.y-10,'+'+d.v);}
+    if(d.y>H+20)d.dead=1;}
+  drops=drops.filter(d=>!d.dead);
   // fx
   for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.96;p.vy*=.96;p.life-=dt;}
   for(const f of floats){f.y-=40*dt;f.t-=dt;}
@@ -363,6 +402,8 @@ function drawBox(b){
 }
 function drawWorld(){
   for(const b of boxes)drawBox(b);
+  for(const d of drops){const sq=Math.abs(Math.cos(d.t*7));ctx.save();ctx.translate(d.x,d.y);ctx.scale(Math.max(.25,sq),1);coinIcon(0,0,d.v>1?10:8);ctx.restore();}
+  if(magR()&&(state==='play'||state==='paused')){ctx.strokeStyle='rgba(255,210,63,.08)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(P.x,P.y,magR(),0,7);ctx.stroke();}
   for(const e of enemies)drawEnemy(ctx,e,T);
   if(boss)drawBoss(ctx,boss,T);
   if(P.pw.laser>0){
@@ -422,8 +463,17 @@ function gameOver(){
   setTimeout(()=>{if(state==='over')show('over');},900);
 }
 function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.opacity=0,1400);}
+let tab='sk';
 function renderShop(){
-  $('sCoins').textContent=save.coins;
+  $('sCoins').textContent=save.coins;$('tSk').classList.toggle('act',tab==='sk');$('tUp').classList.toggle('act',tab==='up');$('grid').classList.toggle('ups',tab==='up');
+  if(tab==='up'){
+    $('grid').innerHTML=UPS.map(u=>{const lv=ulv(u.id),mx=lv>=u.prices.length,pr=u.prices[lv];
+      return `<div class="card up"><canvas data-u="${u.id}" width="120" height="120"></canvas><div class="info"><div class="nm">${u.name} · רמה ${lv}</div><div class="ds">${u.ds}</div>
+      <div class="pips">${u.prices.map((_,i)=>`<i class="${i<lv?'f':''}"></i>`).join('')}</div></div>
+      ${mx?'<button disabled>מקסימום</button>':`<button class="buy" data-up="${u.id}" ${save.coins<pr?'disabled':''}><span class="coin"></span> ${pr}</button>`}</div>`;}).join('');
+    for(const c of $('grid').querySelectorAll('canvas'))drawUpIcon(c.getContext('2d'),c.dataset.u);
+    return;
+  }
   $('grid').innerHTML=SKINS.map(s=>{const own=save.owned.includes(s.id),on=save.skin===s.id;
     return `<div class="card${on?' on':''}"><canvas data-s="${s.id}" width="180" height="180"></canvas><div class="nm">${s.name}</div>
     ${on?'<button disabled>בשימוש</button>':own?`<button class="eq" data-eq="${s.id}">בחר</button>`:`<button class="buy" data-buy="${s.id}" ${save.coins<s.price?'disabled':''}><span class="coin"></span> ${s.price}</button>`}</div>`;}).join('');
@@ -432,10 +482,13 @@ function renderShop(){
 $('grid').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.buy){const s=SKINS.find(k=>k.id===b.dataset.buy);if(save.coins>=s.price){save.coins-=s.price;save.owned.push(s.id);save.skin=s.id;persist();toast('קנית את '+s.name+'!');}renderShop();}
+  if(b.dataset.up){const u=UPS.find(k=>k.id===b.dataset.up),lv=ulv(u.id),pr=u.prices[lv];if(pr!=null&&save.coins>=pr){save.coins-=pr;save.up[u.id]=lv+1;persist();toast(u.name+' עלה לרמה '+(lv+1)+'!');}renderShop();}
   if(b.dataset.eq){save.skin=b.dataset.eq;persist();renderShop();}
 });
 $('bPlay').onclick=play;$('bAgain').onclick=play;
-$('bShop').onclick=()=>{state='shop';renderShop();show('shop');};
+const openShop=t=>{tab=t;state='shop';renderShop();show('shop');};
+$('bShop').onclick=()=>openShop('sk');$('bUps').onclick=()=>openShop('up');
+$('tSk').onclick=()=>{tab='sk';renderShop();};$('tUp').onclick=()=>{tab='up';renderShop();};
 $('bBack').onclick=toMenu;$('bHome').onclick=toMenu;$('bQuit').onclick=()=>{persist();toMenu();};
 $('bResume').onclick=()=>pause(false);$('bPause').onclick=()=>pause(true);
 
