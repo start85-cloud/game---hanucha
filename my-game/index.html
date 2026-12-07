@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>כדורגל ראשים</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2a2350; color: #fff; font-family: system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+  canvas { max-width: 100vw; max-height: 90vh; image-rendering: pixelated; border-radius: 8px; box-shadow: 0 8px 30px #0008; }
+  #help { opacity: .8; font-size: 15px; }
+</style>
+<!-- הערכה: כל התמונות של ממלכת העננים -->
+<script src="https://startupkid-arcade.vercel.app/kit/worlds/cloud-kingdom/world.js"></script>
+</head>
+<body>
+<canvas id="game" width="960" height="544"></canvas>
+<div id="help">חצים: לרוץ · רווח: לקפוץ</div>
+<script>
+// ===================== המגרש =====================
+// כל תו הוא משבצת של 32 על 32 פיקסלים:
+//   .  אוויר (אפשר לעבור)
+//   #  רצפה (חוסם)
+//   |  קיר בצד המגרש (חוסם)
+//   G  שער: השורה העליונה של ה-G היא המשקוף (חוסם), ומתחתיה הרשת (אפשר להיכנס)
+// שער אחד משמאל ואחד מימין, כל שער 3 משבצות עומק ו-4 גובה.
+const MAP = [
+  "|............................|",
+  "|............................|",
+  "|............................|",
+  "|............................|",
+  "|............................|",
+  "|............................|",
+  "|............................|",
+  "|............................|",
+  "|............................|",
+  "|............................|",
+  "|............................|",
+  "|GGG......................GGG|",
+  "|GGG......................GGG|",
+  "|GGG......................GGG|",
+  "|GGG......................GGG|",
+  "##############################",
+  "##############################",
+];
+
+const TILE = 32;
+const ROWS = MAP.length;
+const COLS = MAP[0].length;
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+canvas.width = COLS * TILE;
+canvas.height = ROWS * TILE;
+ctx.imageSmoothingEnabled = false;
+
+// ---------- התמונות מהערכה ----------
+const WORLD = window.KIT_WORLDS && window.KIT_WORLDS["cloud-kingdom"];
+function loadImg(url) { const img = new Image(); img.src = url; return img; }
+const IMG = WORLD ? {
+  bg:   loadImg(WORLD.backgrounds.side.url),
+  top:  loadImg(WORLD.side.top.url),
+  fill: loadImg(WORLD.side.fill.url),
+} : {};
+const ready = img => img && img.complete && img.naturalWidth > 0;
+
+// ---------- מה חוסם: מחושב מהתווים ----------
+function charAt(col, row) {
+  if (row < 0) return ".";                        // מעל המגרש: אוויר
+  if (row >= ROWS || col < 0 || col >= COLS) return "#"; // מחוץ למגרש: חוסם
+  return MAP[row][col];
+}
+function isSolid(col, row) {
+  const ch = charAt(col, row);
+  if (ch === "#" || ch === "|") return true;
+  if (ch === "G") return charAt(col, row - 1) !== "G"; // רק המשקוף חוסם
+  return false;
+}
+
+// ---------- השחקן (בשכבה 2 הוא יקבל דמות אמיתית) ----------
+const player = {
+  x: 8 * TILE, y: 12 * TILE,
+  w: 26, h: 54,
+  vx: 0, vy: 0,
+  onGround: false,
+  face: 1,
+};
+const SPEED = 260;      // פיקסלים בשנייה
+const JUMP = 620;
+const GRAVITY = 1700;
+
+const keys = {};
+let wantJump = false; // לחיצה על קפיצה, גם אם היא קצרה מאוד
+addEventListener("keydown", e => {
+  if (!keys[e.code] && (e.code === "Space" || e.code === "ArrowUp")) wantJump = true;
+  keys[e.code] = true;
+  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code)) e.preventDefault();
+});
+addEventListener("keyup", e => { keys[e.code] = false; });
+
+// תזוזה עם בדיקת התנגשות במשבצות: קודם לרוחב, אחר כך לגובה
+function hitsWall(x, y, w, h) {
+  const c0 = Math.floor(x / TILE), c1 = Math.floor((x + w - 1) / TILE);
+  const r0 = Math.floor(y / TILE), r1 = Math.floor((y + h - 1) / TILE);
+  for (let r = r0; r <= r1; r++)
+    for (let c = c0; c <= c1; c++)
+      if (isSolid(c, r)) return true;
+  return false;
+}
+function moveBody(b, dt) {
+  // לרוחב
+  let nx = b.x + b.vx * dt;
+  if (hitsWall(nx, b.y, b.w, b.h)) {
+    const step = Math.sign(b.vx);
+    nx = b.x;
+    while (step && !hitsWall(nx + step, b.y, b.w, b.h)) nx += step;
+    b.vx = 0;
+  }
+  b.x = nx;
+  // לגובה
+  let ny = b.y + b.vy * dt;
+  b.onGround = false;
+  if (hitsWall(b.x, ny, b.w, b.h)) {
+    const step = Math.sign(b.vy);
+    ny = b.y;
+    while (step && !hitsWall(b.x, ny + step, b.w, b.h)) ny += step;
+    if (b.vy > 0) b.onGround = true;
+    b.vy = 0;
+  }
+  b.y = ny;
+}
+
+function update(dt) {
+  const dir = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
+  player.vx = dir * SPEED;
+  if (dir) player.face = dir;
+  if (wantJump && player.onGround) player.vy = -JUMP;
+  wantJump = false;
+  player.vy += GRAVITY * dt;
+  moveBody(player, dt);
+}
+
+// ---------- ציור ----------
+function drawTiles() {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const ch = MAP[r][c], x = c * TILE, y = r * TILE;
+      if (ch === "#" || ch === "|") {
+        const img = (ch === "#" && charAt(c, r - 1) !== "#") ? IMG.top : IMG.fill;
+        if (ready(img)) ctx.drawImage(img, x, y, TILE, TILE);
+        else { ctx.fillStyle = ch === "#" ? "#ebe6f8" : "#cdc6ec"; ctx.fillRect(x, y, TILE, TILE); }
+      }
+    }
+  }
+}
+function drawGoals() {
+  // מוצאים כל שער לפי התווים, ומציירים רשת ומשקוף
+  const seen = {};
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    if (MAP[r][c] !== "G" || seen[r + "," + c]) continue;
+    let c2 = c; while (charAt(c2 + 1, r) === "G") c2++;
+    let r2 = r; while (charAt(c, r2 + 1) === "G") r2++;
+    for (let rr = r; rr <= r2; rr++) for (let cc = c; cc <= c2; cc++) seen[rr + "," + cc] = 1;
+    const x = c * TILE, y = r * TILE, w = (c2 - c + 1) * TILE, h = (r2 - r + 1) * TILE;
+    const mouthRight = c2 < COLS / 2; // שער שמאלי נפתח ימינה, למרכז המגרש
+    // רשת
+    ctx.fillStyle = "rgba(255,255,255,0.18)";
+    ctx.fillRect(x, y + TILE, w, h - TILE);
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 1;
+    for (let gx = x; gx <= x + w; gx += 10) { ctx.beginPath(); ctx.moveTo(gx, y + TILE); ctx.lineTo(gx, y + h); ctx.stroke(); }
+    for (let gy = y + TILE; gy <= y + h; gy += 10) { ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); ctx.stroke(); }
+    // משקוף ועמוד
+    ctx.fillStyle = "#e2be7c";
+    ctx.fillRect(x, y + TILE - 10, w, 10);
+    ctx.fillRect(mouthRight ? x + w - 6 : x, y + TILE - 10, 6, h - TILE + 10);
+  }
+}
+function drawPlayer() {
+  const p = player;
+  // גוף
+  ctx.fillStyle = "#ff9ad5";
+  ctx.fillRect(p.x + 3, p.y + 24, p.w - 6, p.h - 24);
+  // ראש
+  ctx.fillStyle = "#ffd9b8";
+  ctx.beginPath(); ctx.arc(p.x + p.w / 2, p.y + 13, 14, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#222";
+  ctx.beginPath(); ctx.arc(p.x + p.w / 2 + p.face * 6, p.y + 11, 2.5, 0, Math.PI * 2); ctx.fill();
+  // שם
+  ctx.font = "bold 14px system-ui";
+  ctx.textAlign = "center";
+  ctx.lineWidth = 4; ctx.strokeStyle = "#3a2d70";
+  ctx.strokeText("רועי", p.x + p.w / 2, p.y - 6);
+  ctx.fillStyle = "#fff";
+  ctx.fillText("רועי", p.x + p.w / 2, p.y - 6);
+}
+function draw() {
+  if (ready(IMG.bg)) ctx.drawImage(IMG.bg, 0, 0, canvas.width, canvas.height);
+  else { ctx.fillStyle = "#7a6ac0"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  drawGoals();
+  drawTiles();
+  drawPlayer();
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.033, (now - last) / 1000);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
