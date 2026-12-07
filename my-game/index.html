@@ -12,10 +12,12 @@
 </style>
 <!-- הערכה: כל התמונות של ממלכת העננים -->
 <script src="https://startupkid-arcade.vercel.app/kit/worlds/cloud-kingdom/world.js"></script>
+<!-- הערכה: הדמויות (מכאן לוקחים את הפנים של היזם) -->
+<script src="https://startupkid-arcade.vercel.app/kit/characters.js"></script>
 </head>
 <body>
 <canvas id="game" width="960" height="544"></canvas>
-<div id="help">חצים: לרוץ · רווח: לקפוץ</div>
+<div id="help">בחירת שחקן: חצים ו-Enter · במשחק: חצים לרוץ, רווח לקפוץ</div>
 <script>
 // ===================== המגרש =====================
 // כל תו הוא משבצת של 32 על 32 פיקסלים:
@@ -76,13 +78,28 @@ function isSolid(col, row) {
   return false;
 }
 
-// ---------- השחקן (בשכבה 2 הוא יקבל דמות אמיתית) ----------
+// ===================== הצוות =====================
+// שלושה שחקנים שבוחרים ביניהם לפני המשחק. כולם יזמים.
+// אפשר לשנות שם או צבע חולצה כאן:
+const HEROES = window.KIT_CHARACTERS && window.KIT_CHARACTERS.heroes;
+const BOY_FACE = HEROES ? loadImg(HEROES.boy.face.url) : null;
+const TEAM = [
+  { name: "רועי",  shirt: "#7b4fd6", shorts: "#2b2f5a" },
+  { name: "הראל", shirt: "#e0504a", shorts: "#3a2a2a" },
+  { name: "שילה", shirt: "#2fa36b", shorts: "#1f3a33" },
+];
+let chosen = 0;             // מי נבחר
+let state = "select";       // "select" = מסך בחירה, "play" = משחק
+
+// ---------- השחקן: ראש גדול וגוף קטן ----------
+const HEAD = 56;            // גודל הראש בפיקסלים
 const player = {
-  x: 8 * TILE, y: 12 * TILE,
-  w: 26, h: 54,
+  x: 8 * TILE, y: 15 * TILE - 78,
+  w: 40, h: 78,             // ראש 56 + גוף 22
   vx: 0, vy: 0,
   onGround: false,
   face: 1,
+  run: 0,                   // בשביל הרגליים שזזות בריצה
 };
 const SPEED = 260;      // פיקסלים בשנייה
 const JUMP = 620;
@@ -91,11 +108,24 @@ const GRAVITY = 1700;
 const keys = {};
 let wantJump = false; // לחיצה על קפיצה, גם אם היא קצרה מאוד
 addEventListener("keydown", e => {
+  if (state === "select") {
+    if (e.code === "ArrowRight") chosen = (chosen + 1) % TEAM.length;
+    if (e.code === "ArrowLeft") chosen = (chosen + TEAM.length - 1) % TEAM.length;
+    if (e.code === "Enter" || e.code === "Space") { state = "play"; e.preventDefault(); return; }
+  }
   if (!keys[e.code] && (e.code === "Space" || e.code === "ArrowUp")) wantJump = true;
   keys[e.code] = true;
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code)) e.preventDefault();
 });
 addEventListener("keyup", e => { keys[e.code] = false; });
+// במסך הבחירה אפשר גם ללחוץ על שחקן עם העכבר
+canvas.addEventListener("click", e => {
+  if (state !== "select") return;
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * canvas.width / rect.width;
+  const i = cardAt(x);
+  if (i >= 0) { chosen = i; state = "play"; }
+});
 
 // תזוזה עם בדיקת התנגשות במשבצות: קודם לרוחב, אחר כך לגובה
 function hitsWall(x, y, w, h) {
@@ -133,6 +163,7 @@ function update(dt) {
   const dir = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
   player.vx = dir * SPEED;
   if (dir) player.face = dir;
+  player.run += Math.abs(player.vx) * dt;
   if (wantJump && player.onGround) player.vy = -JUMP;
   wantJump = false;
   player.vy += GRAVITY * dt;
@@ -175,29 +206,87 @@ function drawGoals() {
     ctx.fillRect(mouthRight ? x + w - 6 : x, y + TILE - 10, 6, h - TILE + 10);
   }
 }
-function drawPlayer() {
-  const p = player;
-  // גוף
-  ctx.fillStyle = "#ff9ad5";
-  ctx.fillRect(p.x + 3, p.y + 24, p.w - 6, p.h - 24);
-  // ראש
-  ctx.fillStyle = "#ffd9b8";
-  ctx.beginPath(); ctx.arc(p.x + p.w / 2, p.y + 13, 14, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#222";
-  ctx.beginPath(); ctx.arc(p.x + p.w / 2 + p.face * 6, p.y + 11, 2.5, 0, Math.PI * 2); ctx.fill();
-  // שם
-  ctx.font = "bold 14px system-ui";
-  ctx.textAlign = "center";
-  ctx.lineWidth = 4; ctx.strokeStyle = "#3a2d70";
-  ctx.strokeText("רועי", p.x + p.w / 2, p.y - 6);
+// מצייר יזם עם ראש גדול. x,y = הפינה השמאלית העליונה, size = גודל הראש
+function drawHeroAt(hero, x, y, size, faceDir, run, inAir) {
+  const cx = x + size / 2;
+  const bodyTop = y + size - 4;
+  const legSwing = inAir ? 4 : Math.sin(run / 9) * 5;
+  // רגליים ונעליים
+  ctx.fillStyle = "#f0c9a0";
+  ctx.fillRect(cx - 9 + legSwing, bodyTop + 12, 6, 8);
+  ctx.fillRect(cx + 3 - legSwing, bodyTop + 12, 6, 8);
   ctx.fillStyle = "#fff";
-  ctx.fillText("רועי", p.x + p.w / 2, p.y - 6);
+  ctx.fillRect(cx - 11 + legSwing, bodyTop + 19, 10, 5);
+  ctx.fillRect(cx + 1 - legSwing, bodyTop + 19, 10, 5);
+  // מכנסיים וחולצה
+  ctx.fillStyle = hero.shorts;
+  ctx.fillRect(cx - 10, bodyTop + 8, 20, 6);
+  ctx.fillStyle = hero.shirt;
+  ctx.fillRect(cx - 11, bodyTop - 2, 22, 12);
+  // ראש: הפנים של היזם מהערכה, בתוך עיגול
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, y + size / 2, size / 2, 0, Math.PI * 2); ctx.closePath();
+  ctx.fillStyle = hero.shirt; ctx.fill();
+  ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  if (ready(BOY_FACE)) {
+    if (faceDir < 0) { ctx.translate(cx * 2, 0); ctx.scale(-1, 1); } // מסתכל לכיוון הריצה
+    ctx.drawImage(BOY_FACE, x - size * 0.06, y - size * 0.04, size * 1.12, size * 1.12);
+  }
+  ctx.restore();
+  ctx.imageSmoothingEnabled = false;
+  ctx.lineWidth = 3; ctx.strokeStyle = hero.shirt;
+  ctx.beginPath(); ctx.arc(cx, y + size / 2, size / 2, 0, Math.PI * 2); ctx.stroke();
 }
+function drawName(text, x, y, big) {
+  ctx.font = "bold " + (big ? 24 : 14) + "px system-ui";
+  ctx.textAlign = "center";
+  ctx.lineWidth = big ? 6 : 4; ctx.strokeStyle = "#3a2d70";
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = "#fff";
+  ctx.fillText(text, x, y);
+}
+function drawPlayer() {
+  const p = player, hero = TEAM[chosen];
+  drawHeroAt(hero, p.x + (p.w - HEAD) / 2, p.y, HEAD, p.face, p.run, !p.onGround);
+  drawName(hero.name, p.x + p.w / 2, p.y - 8, false);
+}
+
+// ---------- מסך הבחירה ----------
+const CARD_W = 200, CARD_GAP = 40;
+function cardX(i) { // השחקן הראשון מימין, כמו שקוראים בעברית
+  const total = TEAM.length * CARD_W + (TEAM.length - 1) * CARD_GAP;
+  const startRight = (canvas.width + total) / 2;
+  return startRight - (i + 1) * CARD_W - i * CARD_GAP;
+}
+function cardAt(x) {
+  for (let i = 0; i < TEAM.length; i++) if (x >= cardX(i) && x <= cardX(i) + CARD_W) return i;
+  return -1;
+}
+function drawSelect() {
+  ctx.fillStyle = "rgba(40,30,90,0.45)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawName("בחרו שחקן", canvas.width / 2, 90, true);
+  const t = performance.now() / 1000;
+  for (let i = 0; i < TEAM.length; i++) {
+    const x = cardX(i), y = 140, on = i === chosen;
+    ctx.fillStyle = on ? "rgba(255,255,255,0.9)" : "rgba(255,255,255,0.5)";
+    ctx.fillRect(x, y, CARD_W, 260);
+    ctx.lineWidth = on ? 6 : 2; ctx.strokeStyle = on ? "#ff9ad5" : "#cdc6ec";
+    ctx.strokeRect(x, y, CARD_W, 260);
+    const size = 110, bob = on ? Math.sin(t * 5) * 5 : 0;
+    drawHeroAt(TEAM[i], x + (CARD_W - size) / 2, y + 40 + bob, size, 1, 0, false);
+    drawName(TEAM[i].name, x + CARD_W / 2, y + 230, true);
+  }
+  drawName("חצים לבחירה · Enter או לחיצה כדי להתחיל", canvas.width / 2, 450, false);
+}
+
 function draw() {
   if (ready(IMG.bg)) ctx.drawImage(IMG.bg, 0, 0, canvas.width, canvas.height);
   else { ctx.fillStyle = "#7a6ac0"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   drawGoals();
   drawTiles();
+  if (state === "select") { drawSelect(); return; }
   drawPlayer();
 }
 
@@ -205,7 +294,7 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.033, (now - last) / 1000);
   last = now;
-  update(dt);
+  if (state === "play") update(dt);
   draw();
   requestAnimationFrame(loop);
 }
