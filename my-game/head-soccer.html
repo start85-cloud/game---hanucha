@@ -25,7 +25,7 @@ window.KIT_CHARACTERS = { heroes: {
 </head>
 <body>
 <canvas id="game" width="960" height="544"></canvas>
-<div id="help">לרוץ (חצים) · ריצה מהירה (Home) · לקפוץ (רווח) · לבעוט (X) · להכין כדור אש (Z)</div>
+<div id="help">לרוץ (חצים) · ריצה מהירה (Home) · לקפוץ (רווח) · לבעוט (X) · להכין כדור אש (Z) · חנות (S)</div>
 <script>
 // ===================== טבלת החוקים =====================
 // כל המספרים של החוקים נמצאים כאן. משנים מספר, והמשחק משתנה.
@@ -59,7 +59,51 @@ const RULES = {
   sprint: 1.45,       // ריצה מהירה עם Home: פי כמה מהר
   whooshVolume: 0.5,  // כמה חזק נשמע הווווש של כדור האש (אפס = שקט)
   whooshTime: 0.9,    // כמה שניות נמשך הווווש
+  minBounce: 330,     // כמה חזק הכדור קופץ לבד מהרצפה, גם כשאף אחד לא נוגע בו
+  coinGoal: 5,        // מטבעות על כל גול שלך
+  coinWin: 20,        // מטבעות על ניצחון
+  coinDraw: 8,        // מטבעות על תיקו
 };
+
+// ===================== החנות: סקינים =====================
+// כל סקין הוא שורה אחת: שם, מחיר במטבעות, ואיך הוא נראה. המחיר של הראשון בכל סוג הוא אפס: יש אותו מההתחלה.
+const SHOP = [
+  { id: "shirt", he: "חולצות", items: [
+    { id: "shirt-own",    he: "הרגילה",       price: 0,  base: null },
+    { id: "shirt-red",    he: "פסים אדומים",  price: 30, base: "#e53935", stripe: "#ffffff" },
+    { id: "shirt-yellow", he: "צהוב-כחול",    price: 30, base: "#ffd23f", stripe: "#1e5bd8" },
+    { id: "shirt-black",  he: "שחור-זהב",     price: 50, base: "#1d1d26", stripe: "#e2be7c" },
+    { id: "shirt-sky",    he: "תכלת",         price: 40, base: "#7cc6ff", stripe: "#ffffff" },
+  ]},
+  { id: "ball", he: "כדורים", items: [
+    { id: "ball-classic", he: "הרגיל",   price: 0,  main: "#ffffff", spots: "#3a2d70" },
+    { id: "ball-red",     he: "אדום",    price: 15, main: "#ff5a5a", spots: "#ffffff" },
+    { id: "ball-neon",    he: "זרחני",   price: 15, main: "#c6ff3d", spots: "#1d1d26" },
+    { id: "ball-gold",    he: "זהב",     price: 40, main: "#ffd166", spots: "#a8741a" },
+    { id: "ball-galaxy",  he: "גלקסיה",  price: 50, main: "#2b1d5a", spots: "#ff9ad5" },
+  ]},
+  { id: "goal", he: "שערים", items: [
+    { id: "goal-gold",   he: "זהב",    price: 0,  post: "#e2be7c" },
+    { id: "goal-silver", he: "כסף",    price: 20, post: "#d8dde6" },
+    { id: "goal-pink",   he: "ורוד",   price: 20, post: "#ff7ac8" },
+    { id: "goal-black",  he: "שחור",   price: 30, post: "#26232f" },
+    { id: "goal-blue",   he: "כחול",   price: 30, post: "#3f7cff" },
+  ]},
+  { id: "grass", he: "דשא", items: [
+    { id: "grass-none",   he: "עננים",   price: 0,  color: null },
+    { id: "grass-green",  he: "ירוק",    price: 40, color: "#4cc35a", dark: "#2f9440" },
+    { id: "grass-blue",   he: "כחול",    price: 40, color: "#55b4ff", dark: "#2f7fd6" },
+    { id: "grass-purple", he: "סגול",    price: 40, color: "#b27cff", dark: "#7b4fd6" },
+    { id: "grass-gold",   he: "זהב",     price: 60, color: "#ffd166", dark: "#d19a2a" },
+  ]},
+  { id: "shoes", he: "נעליים", items: [
+    { id: "shoes-white", he: "לבנות",   price: 0,  color: "#ffffff" },
+    { id: "shoes-red",   he: "אדומות",  price: 10, color: "#ff3b3b" },
+    { id: "shoes-green", he: "ירוקות",  price: 10, color: "#35d07f" },
+    { id: "shoes-black", he: "שחורות",  price: 10, color: "#1d1d26" },
+    { id: "shoes-gold",  he: "זהב",     price: 30, color: "#ffc93c" },
+  ]},
+];
 
 // ===================== מי נגד מה =====================
 // הבעיטה המיוחדת של כל סגנון עוברת את השוער של סגנון אחד
@@ -155,10 +199,41 @@ const HELPER = RIVALS[1];   // עילאי המרפא: כשמשחקים נגד ש
 let rival = RIVALS[0];
 let chosen = 0;             // מי נבחר
 
+// ===================== שמירה: מטבעות וסקינים =====================
+// נשמר בדפדפן, ונשאר גם אחרי שסוגרים את המשחק
+const SAVE_KEY = "head-soccer-save";
+function freshSave(earned) {
+  const wear = {};
+  SHOP.forEach(cat => wear[cat.id] = cat.items[0].id);
+  return { coins: 0, earned: earned || 0, owned: {}, wear };
+}
+let save = freshSave(0);
+try {
+  const got = JSON.parse(localStorage.getItem(SAVE_KEY) || "null");
+  if (got && typeof got.coins === "number") save = Object.assign(freshSave(got.earned), got);
+} catch (err) { /* אין שמירה בדפדפן הזה: משחקים בלי */ }
+function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (err) {} }
+function addCoins(n) {
+  if (n <= 0) return;
+  save.coins += n;
+  save.earned += n;                         // כל מה שהרוויחו אי פעם, רק עולה
+  if (window.SKArcade) SKArcade.earned(save.earned);
+  store();
+}
+function coinWord(n) { return n === 1 ? "מטבע אחד" : n + " מטבעות"; }
+function owns(item) { return item.price === 0 || !!save.owned[item.id]; }
+function worn(catId) {
+  const cat = SHOP.find(c => c.id === catId);
+  return cat.items.find(i => i.id === save.wear[catId]) || cat.items[0];
+}
+
 // ===================== מצבים =====================
-// "select" = בחירת שחקן, "versus" = מי נגד מה, "play" = משחק, "end" = הזמן נגמר
+// "select" = בחירת שחקן, "shop" = חנות, "versus" = מי נגד מה, "play" = משחק, "end" = הזמן נגמר
 let state = "select";
 let endTimer = 0;
+let lastPrize = 0;          // כמה מטבעות הרווחת במשחק האחרון
+let shopCat = 0, shopItem = 0, shopMsg = "";
+let lastR = 0;              // בשביל R פעמיים
 function setState(next) {
   if (next === "versus") rival = RIVALS[Math.floor(Math.random() * RIVALS.length)];
   if (next === "play") {
@@ -167,7 +242,15 @@ function setState(next) {
     goalFlash = 0;
     resetPositions(0);
   }
-  if (next === "end") endTimer = RULES.endWait;
+  if (next === "end") {
+    endTimer = RULES.endWait;
+    // מטבעות על המשחק
+    lastPrize = goals.me * RULES.coinGoal;
+    if (goals.me > goals.rival) lastPrize += RULES.coinWin;
+    else if (goals.me === goals.rival) lastPrize += RULES.coinDraw;
+    addCoins(lastPrize);
+  }
+  if (next === "shop") shopMsg = "";
   state = next;
 }
 
@@ -198,6 +281,23 @@ addEventListener("keydown", e => {
     if (e.code === "ArrowRight") chosen = (chosen + 1) % TEAM.length;
     if (e.code === "ArrowLeft") chosen = (chosen + TEAM.length - 1) % TEAM.length;
     if (e.code === "Enter" || e.code === "Space") setState("versus");
+    if (e.code === "KeyS") setState("shop");
+    if (e.code === "KeyR") {
+      // R פעמיים: מתחילים מההתחלה (המטבעות והסקינים מתאפסים)
+      const now = performance.now();
+      if (now - lastR < 800) { save = freshSave(save.earned); store(); lastR = 0; resetNote = 2; }
+      else lastR = now;
+    }
+    return;
+  }
+  if (state === "shop") {
+    const items = SHOP[shopCat].items;
+    if (e.code === "ArrowDown") { shopCat = Math.min(SHOP.length - 1, shopCat + 1); shopItem = Math.min(shopItem, SHOP[shopCat].items.length - 1); shopMsg = ""; }
+    if (e.code === "ArrowUp") { shopCat = Math.max(0, shopCat - 1); shopItem = Math.min(shopItem, SHOP[shopCat].items.length - 1); shopMsg = ""; }
+    if (e.code === "ArrowLeft") { shopItem = Math.min(items.length - 1, shopItem + 1); shopMsg = ""; }
+    if (e.code === "ArrowRight") { shopItem = Math.max(0, shopItem - 1); shopMsg = ""; }
+    if (e.code === "Enter" || e.code === "Space") buyOrWear(shopCat, shopItem);
+    if (e.code === "Escape" || e.code === "KeyS" || e.code === "Backspace") setState("select");
     return;
   }
   if (state === "versus") {
@@ -223,7 +323,16 @@ canvas.addEventListener("click", e => {
   const x = (e.clientX - rect.left) * canvas.width / rect.width;
   if (state === "select") {
     const i = cardAt(x);
+    const y = (e.clientY - rect.top) * canvas.height / rect.height;
+    if (y >= SHOP_BTN.y && y <= SHOP_BTN.y + SHOP_BTN.h && x >= SHOP_BTN.x && x <= SHOP_BTN.x + SHOP_BTN.w) { setState("shop"); return; }
     if (i >= 0) { chosen = i; setState("versus"); }
+  } else if (state === "shop") {
+    const y = (e.clientY - rect.top) * canvas.height / rect.height;
+    if (y > canvas.height - 50 && x < 160) { setState("select"); return; }
+    for (let c = 0; c < SHOP.length; c++) for (let k = 0; k < SHOP[c].items.length; k++) {
+      const bx = shopX(k), by = shopY(c);
+      if (x >= bx && x <= bx + ITEM_W && y >= by && y <= by + ITEM_H) { shopCat = c; shopItem = k; buyOrWear(c, k); }
+    }
   } else if (state === "versus") setState("play");
   else if (state === "end") setState("select");
 });
@@ -358,7 +467,9 @@ function moveBall(dt) {
   }
   if (landed) {
     if (ball.vy > 0) ball.vx *= 0.97;  // חיכוך עם הרצפה
-    ball.vy = Math.abs(ball.vy) < 60 ? 0 : -ball.vy * RULES.ballBounce;
+    // נופל על משהו: קופץ חזרה, ותמיד לפחות קצת, כדי שהכדור לא יעמוד אף פעם
+    if (ball.vy >= 0) ball.vy = -Math.max(ball.vy * RULES.ballBounce, RULES.minBounce);
+    else ball.vy = -ball.vy * RULES.ballBounce;
   }
   ball.y = ny;
   ball.spin += ball.vx * dt / ball.r;
@@ -542,7 +653,7 @@ function update(dt) {
   }
 
   // כדור תקוע חוזר למרכז
-  if (Math.hypot(ball.x - stuckX, ball.y - stuckY) > 40) { stuckX = ball.x; stuckY = ball.y; stuckTime = 0; }
+  if (Math.abs(ball.x - stuckX) > 40) { stuckX = ball.x; stuckY = ball.y; stuckTime = 0; }
   else { stuckTime += dt; if (stuckTime > RULES.stuckTime) resetBall(0); }
 }
 let lastConceded = 0;
@@ -556,6 +667,7 @@ function drawTiles() {
         const img = (ch === "#" && charAt(c, r - 1) !== "#") ? IMG.top : IMG.fill;
         if (ready(img)) ctx.drawImage(img, x, y, TILE, TILE);
         else { ctx.fillStyle = ch === "#" ? "#ebe6f8" : "#cdc6ec"; ctx.fillRect(x, y, TILE, TILE); }
+        if (ch === "#" && charAt(c, r - 1) !== "#") drawGrass(x, y, TILE, worn("grass"));
       } else if (ch === "=") {
         if (ready(IMG.platform)) ctx.drawImage(IMG.platform, x, y, TILE, TILE);
         else { ctx.fillStyle = "#f3dcac"; ctx.fillRect(x, y, TILE, 12); }
@@ -579,38 +691,45 @@ function drawGoals() {
     ctx.lineWidth = 1;
     for (let gx = x; gx <= x + w; gx += 10) { ctx.beginPath(); ctx.moveTo(gx, y + TILE); ctx.lineTo(gx, y + h); ctx.stroke(); }
     for (let gy = y + TILE; gy <= y + h; gy += 10) { ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); ctx.stroke(); }
-    ctx.fillStyle = "#e2be7c";
+    ctx.fillStyle = worn("goal").post;
     ctx.fillRect(x, y + TILE - 10, w, 10);
     ctx.fillRect(mouthRight ? x + w - 6 : x, y + TILE - 10, 6, h - TILE + 10);
   }
 }
 // מצייר יזם עם ראש גדול. x,y = הפינה השמאלית העליונה, size = גודל הראש
-function drawHeroAt(hero, x, y, size, faceDir, run, inAir, kicking) {
+// look: סקינים (חולצה ונעליים). בלי look = הבגדים הרגילים של הדמות
+function drawHeroAt(hero, x, y, size, faceDir, run, inAir, kicking, look) {
   const cx = x + size / 2;
+  const shoe = look && look.shoes ? look.shoes : "#fff";
+  const jersey = look && look.shirt && look.shirt.base ? look.shirt : null;
   const bodyTop = y + size - 4;
   const legSwing = inAir ? 4 : Math.sin(run / 9) * 5;
   // רגליים ונעליים
   ctx.fillStyle = "#f0c9a0";
   ctx.fillRect(cx - 9 + legSwing, bodyTop + 12, 6, 8);
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = shoe;
   ctx.fillRect(cx - 11 + legSwing, bodyTop + 19, 10, 5);
   if (kicking) {
     // רגל בועטת: נמתחת קדימה
     ctx.fillStyle = "#f0c9a0";
     ctx.fillRect(faceDir > 0 ? cx + 2 : cx - 18, bodyTop + 12, 16, 6);
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = shoe;
     ctx.fillRect(faceDir > 0 ? cx + 16 : cx - 24, bodyTop + 10, 8, 9);
   } else {
     ctx.fillStyle = "#f0c9a0";
     ctx.fillRect(cx + 3 - legSwing, bodyTop + 12, 6, 8);
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = shoe;
     ctx.fillRect(cx + 1 - legSwing, bodyTop + 19, 10, 5);
   }
   // מכנסיים וחולצה
   ctx.fillStyle = hero.shorts;
   ctx.fillRect(cx - 10, bodyTop + 8, 20, 6);
-  ctx.fillStyle = hero.shirt;
+  ctx.fillStyle = jersey ? jersey.base : hero.shirt;
   ctx.fillRect(cx - 11, bodyTop - 2, 22, 12);
+  if (jersey) {   // חולצת כדורגל: פסים
+    ctx.fillStyle = jersey.stripe;
+    for (let k = -7; k <= 7; k += 7) ctx.fillRect(cx + k - 1.5, bodyTop - 2, 3, 12);
+  }
   // ראש: הפנים מהערכה, בתוך עיגול
   ctx.save();
   ctx.beginPath(); ctx.arc(cx, y + size / 2, size / 2, 0, Math.PI * 2); ctx.closePath();
@@ -635,7 +754,7 @@ function drawName(text, x, y, big, color) {
   ctx.fillText(text, x, y);
 }
 function drawBody(b, hero) {
-  drawHeroAt(hero, b.x + (b.w - b.head) / 2, b.y, b.head, b.face, b.run, !b.onGround, b.kickT > 0);
+  drawHeroAt(hero, b.x + (b.w - b.head) / 2, b.y, b.head, b.face, b.run, !b.onGround, b.kickT > 0, b === player ? myLook() : null);
   drawName(STYLES[hero.style].icon + " " + hero.name, b.x + b.w / 2, b.y - 18, false);
   // פס הטעינה של הבעיטה המיוחדת
   const bw = 44, bx = b.x + b.w / 2 - bw / 2, by = b.y - 12;
@@ -673,9 +792,10 @@ function drawBall() {
   ctx.save();
   ctx.translate(ball.x, ball.y);
   ctx.rotate(ball.spin);
-  ctx.fillStyle = ball.fire > 0 ? "#ffe08a" : "#fff";
+  const skin = worn("ball");
+  ctx.fillStyle = ball.fire > 0 ? "#ffe08a" : skin.main;
   ctx.beginPath(); ctx.arc(0, 0, ball.r, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = ball.fire > 0 ? "#e2461c" : "#3a2d70";
+  ctx.fillStyle = ball.fire > 0 ? "#e2461c" : skin.spots;
   ctx.beginPath(); ctx.arc(0, 0, ball.r * 0.38, 0, Math.PI * 2); ctx.fill();
   for (let i = 0; i < 5; i++) {
     const a = i * Math.PI * 2 / 5;
@@ -724,11 +844,101 @@ function drawSelect() {
     ctx.lineWidth = on ? 6 : 2; ctx.strokeStyle = on ? "#ff9ad5" : "#cdc6ec";
     ctx.strokeRect(x, y, CARD_W, 260);
     const size = 110, bob = on ? Math.sin(t * 5) * 5 : 0;
-    drawHeroAt(TEAM[i], x + (CARD_W - size) / 2, y + 40 + bob, size, 1, 0, false, false);
+    drawHeroAt(TEAM[i], x + (CARD_W - size) / 2, y + 40 + bob, size, 1, 0, false, false, myLook());
     drawName(TEAM[i].name, x + CARD_W / 2, y + 205, true);
     drawName(STYLES[TEAM[i].style].icon + " " + STYLES[TEAM[i].style].he, x + CARD_W / 2, y + 240, false);
   }
-  drawName("בוחרים עם החצים, ומתחילים (Enter)", canvas.width / 2, 450, false);
+  drawName("בוחרים עם החצים, ומתחילים (Enter)", canvas.width / 2, 440, false);
+  // כפתור החנות
+  ctx.fillStyle = "#ffd166"; ctx.beginPath(); ctx.roundRect(SHOP_BTN.x, SHOP_BTN.y, SHOP_BTN.w, SHOP_BTN.h, 12); ctx.fill();
+  ctx.font = "bold 18px system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#3a2d70";
+  ctx.fillText("🛍️ לחנות (S)", MID, SHOP_BTN.y + 27);
+  drawCoins(canvas.width - 40, 50);
+  if (resetNote > 0) drawName("התחלת מההתחלה: אין מטבעות וסקינים", MID, 128, false, "#ffd166");
+  ctx.font = "12px system-ui"; ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.textAlign = "left";
+  ctx.fillText("מתחילים מההתחלה (R פעמיים)", 40, canvas.height - 14);
+}
+let resetNote = 0;
+
+// ---------- סקינים: עזרים לציור ----------
+function myLook() { return { shirt: worn("shirt"), shoes: worn("shoes").color }; }
+function drawGrass(x, y, w, g) {
+  if (!g || !g.color) return;
+  ctx.fillStyle = g.color; ctx.fillRect(x, y, w, 9);
+  ctx.fillStyle = g.dark;
+  for (let k = 2; k < w; k += 5) ctx.fillRect(x + k, y - 3 + (k % 3), 2, 5);
+}
+function drawBallAt(x, y, r, skin) {
+  ctx.fillStyle = skin.main; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = skin.spots; ctx.beginPath(); ctx.arc(x, y, r * 0.38, 0, Math.PI * 2); ctx.fill();
+  for (let i = 0; i < 5; i++) {
+    const a = i * Math.PI * 2 / 5;
+    ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 0.95, y + Math.sin(a) * r * 0.95, r * 0.3, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.lineWidth = 2; ctx.strokeStyle = "#3a2d70"; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+}
+
+// ---------- החנות ----------
+const ITEM_W = 120, ITEM_H = 74, ITEM_GAP = 12;
+const SHOP_BTN = { x: MID - 90, y: 470, w: 180, h: 40 };
+function shopX(k) { return canvas.width - 150 - (k + 1) * ITEM_W - k * ITEM_GAP; } // מימין לשמאל
+function shopY(c) { return 78 + c * (ITEM_H + 12); }
+function buyOrWear(c, k) {
+  const cat = SHOP[c], item = cat.items[k];
+  if (owns(item)) {
+    save.wear[cat.id] = item.id; store();
+    shopMsg = "לבשת: " + item.he;
+  } else if (save.coins >= item.price) {
+    save.coins -= item.price; save.owned[item.id] = true; save.wear[cat.id] = item.id; store();
+    shopMsg = "קנית: " + item.he + "!";
+  } else {
+    shopMsg = "חסרים לך עוד " + coinWord(item.price - save.coins);
+  }
+}
+function drawCoins(x, y) {
+  ctx.fillStyle = "#ffd166"; ctx.beginPath(); ctx.arc(x, y - 6, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#a8741a"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.font = "bold 20px system-ui"; ctx.textAlign = "right";
+  ctx.lineWidth = 5; ctx.strokeStyle = "#3a2d70"; ctx.strokeText(String(save.coins), x - 16, y);
+  ctx.fillStyle = "#fff"; ctx.fillText(String(save.coins), x - 16, y);
+}
+function drawShop() {
+  ctx.fillStyle = "rgba(40,30,90,0.78)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawName("🛍️ החנות", MID, 46, true);
+  drawCoins(canvas.width - 40, 50);
+  SHOP.forEach((cat, c) => {
+    const y = shopY(c);
+    drawName(cat.he, canvas.width - 80, y + ITEM_H / 2 + 6, true, c === shopCat ? "#ffd166" : "#fff");
+    cat.items.forEach((item, k) => {
+      const x = shopX(k), on = c === shopCat && k === shopItem;
+      const wearing = save.wear[cat.id] === item.id;
+      ctx.fillStyle = wearing ? "rgba(255,209,102,0.35)" : "rgba(255,255,255,0.16)";
+      ctx.fillRect(x, y, ITEM_W, ITEM_H);
+      ctx.lineWidth = on ? 4 : 1; ctx.strokeStyle = on ? "#ff9ad5" : "rgba(255,255,255,0.4)";
+      ctx.strokeRect(x, y, ITEM_W, ITEM_H);
+      // תצוגה קטנה של הסקין
+      const px = x + ITEM_W / 2, py = y + 26;
+      if (cat.id === "shirt" || cat.id === "shoes") {
+        const look = myLook();
+        if (cat.id === "shirt") look.shirt = item; else look.shoes = item.color;
+        drawHeroAt(TEAM[chosen], px - 15, y + 2, 30, 1, 0, false, false, look);
+      } else if (cat.id === "ball") drawBallAt(px, py, 13, item);
+      else if (cat.id === "goal") {
+        ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.fillRect(px - 24, py - 12, 40, 26);
+        ctx.fillStyle = item.post; ctx.fillRect(px - 26, py - 16, 46, 6); ctx.fillRect(px + 16, py - 16, 5, 30);
+      } else if (cat.id === "grass") {
+        ctx.fillStyle = "#ebe6f8"; ctx.fillRect(px - 30, py - 6, 60, 22);
+        drawGrass(px - 30, py - 6, 60, item);
+      }
+      let tag = owns(item) ? (wearing ? "לובש ✓" : "שלך") : "🪙 " + item.price;
+      drawName(item.he, px, y + ITEM_H - 20, false);
+      drawName(tag, px, y + ITEM_H - 4, false, owns(item) ? "#9ff0b4" : "#ffd166");
+    });
+  });
+  if (shopMsg) drawName(shopMsg, MID, canvas.height - 26, true, "#ffd166");
+  drawName("חזרה (Esc)", 80, canvas.height - 18, false);
+  drawName("קונים או לובשים (Enter)", canvas.width - 130, canvas.height - 18, false);
 }
 
 // ---------- מסך "מי נגד מה" ----------
@@ -742,7 +952,7 @@ function drawVersus() {
   const me = TEAM[chosen];
   drawName("מי נגד מה", MID, 50, true);
   // השחקנים של המשחק הזה
-  drawHeroAt(me, 150, 80, 90, 1, 0, false, false);
+  drawHeroAt(me, 150, 80, 90, 1, 0, false, false, myLook());
   drawName(STYLES[me.style].icon + " " + me.name, 195, 215, true);
   drawHeroAt(rival, canvas.width - 240, 80, 90, -1, 0, false, false);
   drawName(STYLES[rival.style].icon + " " + rival.name, canvas.width - 195, 215, true);
@@ -784,7 +994,8 @@ function drawEnd() {
   ctx.fillStyle = color; ctx.fillText(title, MID, 210);
   ctx.restore();
   drawName(TEAM[chosen].name + " " + goals.me + " : " + goals.rival + " " + rival.name, MID, 280, true);
-  drawName("חוזרים לבחירת שחקן בעוד " + Math.ceil(endTimer) + " שניות (Enter)", MID, 340, false);
+  drawName("🪙 הרווחת " + coinWord(lastPrize), MID, 330, true, "#ffd166");
+  drawName("חוזרים לבחירת שחקן בעוד " + Math.ceil(endTimer) + " שניות (Enter)", MID, 380, false);
 }
 
 function draw() {
@@ -794,6 +1005,7 @@ function draw() {
   drawTiles();
   if (state === "select") { drawSelect(); return; }
   if (state === "versus") { drawVersus(); return; }
+  if (state === "shop") { drawShop(); return; }
   if (rival.style === "smart") drawHelper();
   drawBody(opp, rival);
   drawBody(player, TEAM[chosen]);
@@ -809,6 +1021,7 @@ function loop(now) {
   last = now;
   if (state === "play") update(dt);
   if (state === "end") { endTimer = Math.max(0, endTimer - dt); if (endTimer <= 0) setState("select"); }
+  if (resetNote > 0) resetNote = Math.max(0, resetNote - dt);
   draw();
   requestAnimationFrame(loop);
 }
