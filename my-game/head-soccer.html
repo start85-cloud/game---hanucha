@@ -25,7 +25,7 @@ window.KIT_CHARACTERS = { heroes: {
 </head>
 <body>
 <canvas id="game" width="960" height="544"></canvas>
-<div id="help">לרוץ (חצים) · לקפוץ (רווח) · לבעוט (X)</div>
+<div id="help">לרוץ (חצים) · ריצה מהירה (Home) · לקפוץ (רווח) · לבעוט (X) · להכין כדור אש (Z)</div>
 <script>
 // ===================== טבלת החוקים =====================
 // כל המספרים של החוקים נמצאים כאן. משנים מספר, והמשחק משתנה.
@@ -42,14 +42,32 @@ const RULES = {
   headPower: 470,     // כמה חזק הכדור טס בנגיחה (בקפיצה)
   headLift: 420,      // כמה גבוה הכדור עולה בנגיחה
   standBounce: 0.6,   // שחקן שעומד במקום: כמה הכדור מקפץ ממנו
-  rivalSpeed: 215,    // כמה מהר היריב רץ
-  rivalJump: 600,     // כמה חזק היריב קופץ
   rivalThink: 0.5,    // כמה זמן היריב מחכה בין קפיצה לקפיצה
   rivalKickWait: 0.7, // כמה זמן היריב מחכה בין בעיטה לבעיטה
   goalPause: 1.6,     // כמה זמן מראים "גול!" לפני שממשיכים
   dropSide: 100,      // אחרי גול: כמה רחוק מהאמצע הכדור נופל, בצד של מי שספג
   stuckTime: 6,       // אחרי כמה שניות כדור תקוע חוזר למרכז
   endWait: 5,         // כמה שניות מראים את התוצאה לפני שחוזרים לבחירה
+  specialCharge: 8,   // כמה שניות לוקח לטעון בעיטה מיוחדת
+  healerCharge: 4,    // המרפא: כמה שניות לוקח לו לטעון (הכי מהר)
+  helperCharge: 5,    // כשהמרפא עוזר לשפי: כמה שניות לוקח לה לטעון
+  specialPower: 780,  // כמה חזק כדור האש טס
+  specialLift: 450,   // כמה גבוה כדור האש עולה
+  specialTime: 1.5,   // כמה שניות הכדור נשאר כדור אש
+  trickCurve: 900,    // החכמה: כמה חזק הבעיטה שלה מתעקמת באוויר
+  trickTime: 0.45,    // החכמה: כמה זמן הכדור מתעקם
+  sprint: 1.45,       // ריצה מהירה עם Home: פי כמה מהר
+};
+
+// ===================== מי נגד מה =====================
+// הבעיטה המיוחדת של כל סגנון עוברת את השוער של סגנון אחד
+const STYLES = {
+  strong: { he: "חזק",   icon: "💪", beats: "smart"  },
+  smart:  { he: "חכמה",  icon: "🧠", beats: "jumper" },
+  jumper: { he: "קופץ",  icon: "🦘", beats: "small"  },
+  small:  { he: "קטן",   icon: "🐭", beats: "fast"   },
+  fast:   { he: "מהיר",  icon: "🏃", beats: "healer" },
+  healer: { he: "מרפא",  icon: "💚", beats: "strong" },
 };
 
 // ===================== המגרש =====================
@@ -118,28 +136,30 @@ function isSolid(col, row) {
 const HEROES = window.KIT_CHARACTERS && window.KIT_CHARACTERS.heroes;
 const BOY_FACE = HEROES ? loadImg(HEROES.boy.face.url) : null;   // היזם
 const GIRL_FACE = HEROES ? loadImg(HEROES.girl.face.url) : null; // היזמית
+// speed = מהירות ריצה, jump = כוח קפיצה, kick = כוח בעיטה (אחד = רגיל), head = גודל הראש
 // הצוות: שלושה שחקנים שבוחרים ביניהם לפני המשחק
 const TEAM = [
-  { name: "רועי",  face: BOY_FACE, shirt: "#7b4fd6", shorts: "#2b2f5a", speed: 260, jump: 620 },
-  { name: "הראל", face: BOY_FACE, shirt: "#e0504a", shorts: "#3a2a2a", speed: 260, jump: 620 },
-  { name: "שילה", face: BOY_FACE, shirt: "#2fa36b", shorts: "#1f3a33", speed: 260, jump: 620 },
+  { name: "רועי",  face: BOY_FACE, shirt: "#7b4fd6", shorts: "#2b2f5a", style: "strong", speed: 250, jump: 620, kick: 1.3, head: 60 },
+  { name: "הראל", face: BOY_FACE, shirt: "#e0504a", shorts: "#3a2a2a", style: "fast",   speed: 320, jump: 620, kick: 1,   head: 56 },
+  { name: "שילה", face: BOY_FACE, shirt: "#2fa36b", shorts: "#1f3a33", style: "jumper", speed: 255, jump: 740, kick: 1,   head: 56 },
 ];
 // היריבים: בכל משחק אחד מהם נבחר באקראי ומשחק נגדך
 const RIVALS = [
-  { name: "מתניה", face: BOY_FACE,  shirt: "#2f7fd6", shorts: "#1d2b4a" },
-  { name: "עילאי", face: BOY_FACE,  shirt: "#f08a24", shorts: "#4a2d12" },
-  { name: "שפי",   face: GIRL_FACE, shirt: "#e05aa8", shorts: "#4a1d3a" },
+  { name: "מתניה", face: BOY_FACE,  shirt: "#2f7fd6", shorts: "#1d2b4a", style: "small",  speed: 225, jump: 600, kick: 0.95, head: 42 },
+  { name: "עילאי", face: BOY_FACE,  shirt: "#f08a24", shorts: "#4a2d12", style: "healer", speed: 210, jump: 600, kick: 1,    head: 56 },
+  { name: "שפי",   face: GIRL_FACE, shirt: "#e05aa8", shorts: "#4a1d3a", style: "smart",  speed: 215, jump: 600, kick: 1,    head: 56 },
 ];
+const HELPER = RIVALS[1];   // עילאי המרפא: כשמשחקים נגד שפי הוא עומד בצד ומטעין לה
 let rival = RIVALS[0];
 let chosen = 0;             // מי נבחר
 
 // ===================== מצבים =====================
-// "select" = בחירת שחקן, "play" = משחק, "end" = הזמן נגמר
+// "select" = בחירת שחקן, "versus" = מי נגד מה, "play" = משחק, "end" = הזמן נגמר
 let state = "select";
 let endTimer = 0;
 function setState(next) {
+  if (next === "versus") rival = RIVALS[Math.floor(Math.random() * RIVALS.length)];
   if (next === "play") {
-    rival = RIVALS[Math.floor(Math.random() * RIVALS.length)];
     goals = { me: 0, rival: 0 };
     timeLeft = RULES.matchTime;
     goalFlash = 0;
@@ -150,12 +170,19 @@ function setState(next) {
 }
 
 // ---------- השחקן: ראש גדול וגוף קטן ----------
-const HEAD = 56;            // גודל הראש בפיקסלים
+const HEAD = 56;            // גודל ראש רגיל בפיקסלים
 const MID = canvas.width / 2;
 const FLOOR_Y = 15 * TILE;  // גובה הרצפה
-function makeBody(x, face) {
-  return { x, y: FLOOR_Y - 78, w: 40, h: 78, vx: 0, vy: 0, onGround: false,
-           face, run: 0, kickT: 0, kickWait: 0, think: 0 };
+function makeBody(x, face, ch) {
+  const head = ch ? ch.head : HEAD;
+  return { x, y: FLOOR_Y - head - 22, w: 40, h: head + 22, head, ch, vx: 0, vy: 0, onGround: false,
+           face, run: 0, kickT: 0, kickWait: 0, think: 0, charge: 0, armed: false };
+}
+// כמה שניות לוקח לדמות לטעון בעיטה מיוחדת
+function chargeTime(ch) {
+  if (ch.style === "healer") return RULES.healerCharge;
+  if (ch === rival && rival.style === "smart") return RULES.helperCharge; // עילאי עוזר לשפי
+  return RULES.specialCharge;
 }
 const player = makeBody(8 * TILE, 1);
 const opp = makeBody(21 * TILE, -1);
@@ -168,7 +195,12 @@ addEventListener("keydown", e => {
   if (state === "select") {
     if (e.code === "ArrowRight") chosen = (chosen + 1) % TEAM.length;
     if (e.code === "ArrowLeft") chosen = (chosen + TEAM.length - 1) % TEAM.length;
+    if (e.code === "Enter" || e.code === "Space") setState("versus");
+    return;
+  }
+  if (state === "versus") {
     if (e.code === "Enter" || e.code === "Space") setState("play");
+    if (e.code === "Escape") setState("select");
     return;
   }
   if (state === "end") {
@@ -177,17 +209,21 @@ addEventListener("keydown", e => {
   }
   if (!keys[e.code] && (e.code === "Space" || e.code === "ArrowUp")) wantJump = 0.15;
   if (!keys[e.code] && e.code === "KeyX") wantKick = true;
+  if (!keys[e.code] && e.code === "KeyZ" && player.charge >= 1) player.armed = true;
+  if (e.key === "Home") e.preventDefault();
   keys[e.code] = true;
+  if (e.key === "Home") keys.Home = true;
 });
-addEventListener("keyup", e => { keys[e.code] = false; });
+addEventListener("keyup", e => { keys[e.code] = false; if (e.key === "Home") keys.Home = false; });
 // במסך הבחירה אפשר גם ללחוץ על שחקן עם העכבר
 canvas.addEventListener("click", e => {
   const rect = canvas.getBoundingClientRect();
   const x = (e.clientX - rect.left) * canvas.width / rect.width;
   if (state === "select") {
     const i = cardAt(x);
-    if (i >= 0) { chosen = i; setState("play"); }
-  } else if (state === "end") setState("select");
+    if (i >= 0) { chosen = i; setState("versus"); }
+  } else if (state === "versus") setState("play");
+  else if (state === "end") setState("select");
 });
 
 // ---------- תזוזה עם בדיקת התנגשות במשבצות ----------
@@ -214,9 +250,9 @@ function moveBody(b, dt) {
   // לרוחב
   let nx = b.x + b.vx * dt;
   if (hitsWall(nx, b.y, b.w, b.h)) {
-    const step = Math.sign(b.vx);
+    const step = Math.sign(b.vx), far = Math.abs(nx - b.x);
     nx = b.x;
-    while (step && !hitsWall(nx + step, b.y, b.w, b.h)) nx += step;
+    for (let i = 0; step && i < far && !hitsWall(nx + step, b.y, b.w, b.h); i++) nx += step;
     b.vx = 0;
   }
   b.x = nx;
@@ -224,9 +260,9 @@ function moveBody(b, dt) {
   let ny = b.y + b.vy * dt;
   b.onGround = false;
   if (hitsWall(b.x, ny, b.w, b.h)) {
-    const step = Math.sign(b.vy);
+    const step = Math.sign(b.vy), far = Math.abs(ny - b.y);
     ny = b.y;
-    while (step && !hitsWall(b.x, ny + step, b.w, b.h)) ny += step;
+    for (let i = 0; step && i < far && !hitsWall(b.x, ny + step, b.w, b.h); i++) ny += step;
     if (b.vy > 0) b.onGround = true;
     b.vy = 0;
   } else if (b.vy > 0) {
@@ -238,7 +274,10 @@ function moveBody(b, dt) {
 
 // ===================== הכדור =====================
 // אתה שומר על השער השמאלי ובועט לימין. היריב שומר על השער הימני.
-const ball = { x: MID, y: 120, r: 14, vx: 0, vy: 0, spin: 0 };
+const ball = { x: MID, y: 120, r: 14, vx: 0, vy: 0, spin: 0,
+               fire: 0, fireBy: null,   // כדור אש: כמה זמן עוד, ומי בעט אותו
+               curve: 0, curveT: 0 };   // טריקשוט: כמה הכדור מתעקם, וכמה זמן עוד
+const trail = [];                        // הזנב של כדור האש
 let goals = { me: 0, rival: 0 };
 let timeLeft = RULES.matchTime;
 let goalFlash = 0;                    // כמה זמן עוד מראים "גול!"
@@ -249,29 +288,36 @@ let stuckTime = 0, stuckX = 0, stuckY = 0;
 function resetBall(side) {
   ball.x = MID + side * RULES.dropSide; ball.y = 120;
   ball.vx = side ? 0 : (Math.random() - 0.5) * 80; ball.vy = 0;
+  ball.fire = 0; ball.fireBy = null; ball.curveT = 0; trail.length = 0;
   stuckTime = 0; stuckX = ball.x; stuckY = ball.y;
 }
 function resetPositions(side) {
-  Object.assign(player, makeBody(11 * TILE, 1));
-  Object.assign(opp, makeBody(17 * TILE + 16, -1));
+  const keepMe = player.charge, keepOpp = opp.charge;
+  Object.assign(player, makeBody(11 * TILE, 1, TEAM[chosen]));
+  Object.assign(opp, makeBody(17 * TILE + 16, -1, rival));
+  player.charge = state === "play" ? keepMe : 0;  // הטעינה נשמרת אחרי גול
+  opp.charge = state === "play" ? keepOpp : 0;
   resetBall(side);
 }
 
 function ballHitsWall(x, y) { return hitsWall(x - ball.r, y - ball.r, ball.r * 2, ball.r * 2); }
 function moveBall(dt) {
   ball.vy += RULES.gravity * RULES.ballGravity * dt;
+  if (ball.curveT > 0) { ball.curveT -= dt; ball.vy += ball.curve * dt; } // טריקשוט מתעקם
+  if (ball.fire > 0) ball.fire = Math.max(0, ball.fire - dt);
   ball.vx *= Math.pow(RULES.airDrag, dt);
   // לרוחב
   let nx = ball.x + ball.vx * dt;
   if (ballHitsWall(nx, ball.y)) { nx = ball.x; ball.vx = -ball.vx * RULES.ballBounce; }
   ball.x = nx;
-  // לגובה
+  // לגובה. אם שחקן דחף את הכדור קצת לתוך הרצפה, קודם מוציאים אותו למעלה
+  for (let i = 0; i < 40 && ballHitsWall(ball.x, ball.y); i++) ball.y -= 1;
   let ny = ball.y + ball.vy * dt;
   let landed = false;
   if (ballHitsWall(ball.x, ny)) {
-    const step = Math.sign(ball.vy);
+    const step = Math.sign(ball.vy), far = Math.abs(ny - ball.y);
     ny = ball.y;
-    while (step && !ballHitsWall(ball.x, ny + step)) ny += step;
+    for (let i = 0; step && i < far && !ballHitsWall(ball.x, ny + step); i++) ny += step;
     landed = true;
   } else if (ball.vy > 0) {
     const top = landOnPlatform(ball.x - ball.r, ball.r * 2, ball.y + ball.r, ny + ball.r);
@@ -287,30 +333,52 @@ function moveBall(dt) {
 
 // ---------- בעיטה ----------
 // attackDir: לאיזה כיוון השחקן הזה בועט (1 = ימינה, -1 = שמאלה)
+// כדור אש עובר דרך השוער של הסגנון שהוא חזק נגדו: השוער הזה לא יכול לגעת בו
+function passesThrough(b) {
+  return ball.fire > 0 && ball.fireBy && ball.fireBy !== b && STYLES[ball.fireBy.ch.style].beats === b.ch.style;
+}
 function ballNearFeet(b) {
-  const fx = b.x + b.w / 2, fy = b.y + HEAD + 10;
+  const fx = b.x + b.w / 2, fy = b.y + b.head + 10;
   return Math.hypot(ball.x - fx, ball.y - fy) < RULES.kickRange;
 }
 function kick(b, attackDir) {
   b.kickT = 0.2;
   b.kickWait = RULES.kickWait;
   b.face = attackDir;
-  if (!ballNearFeet(b)) return;
-  ball.vx = attackDir * RULES.kickPower;
-  ball.vy = -RULES.kickLift;
+  if (!ballNearFeet(b) || passesThrough(b)) return;
+  ball.curveT = 0;
+  if (b.armed) {
+    // בעיטה מיוחדת: כדור אש
+    b.armed = false; b.charge = 0;
+    ball.vx = attackDir * RULES.specialPower * b.ch.kick;
+    ball.vy = -RULES.specialLift;
+    ball.fire = RULES.specialTime; ball.fireBy = b;
+  } else {
+    ball.vx = attackDir * RULES.kickPower * b.ch.kick;
+    ball.vy = -RULES.kickLift;
+    ball.fire = 0;
+  }
+  if (b.ch.style === "smart") {
+    // החכמה: הבעיטה עולה גבוה ואז צוללת למטה
+    ball.vy -= 120;
+    ball.curve = RULES.trickCurve; ball.curveT = RULES.trickTime + 0.3;
+  }
 }
 
 // ---------- הכדור פוגש שחקן ----------
 function ballVsBody(b, attackDir) {
+  if (passesThrough(b)) return;
   const still = b.onGround && b.vx === 0;
+  const hit = () => { if (ball.fireBy !== b) { ball.fire = 0; ball.curveT = 0; } };
   // הראש: עיגול גדול
-  const hx = b.x + b.w / 2, hy = b.y + HEAD / 2, hr = HEAD / 2;
+  const hx = b.x + b.w / 2, hy = b.y + b.head / 2, hr = b.head / 2;
   let dx = ball.x - hx, dy = ball.y - hy;
   let d = Math.hypot(dx, dy);
   if (d < hr + ball.r && d > 0) {
     const nx = dx / d, ny = dy / d;
     ball.x = hx + nx * (hr + ball.r + 0.5);
     ball.y = hy + ny * (hr + ball.r + 0.5);
+    hit();
     const speed = Math.hypot(ball.vx, ball.vy);
     if (!b.onGround && ny < 0.4) {
       // נגיחה: קופצים ופוגעים בכדור עם הראש
@@ -330,12 +398,13 @@ function ballVsBody(b, attackDir) {
     return;
   }
   // הגוף: מלבן קטן מתחת לראש
-  const top = b.y + HEAD - 4, left = b.x + 6, right = b.x + b.w - 6, bottom = b.y + b.h;
+  const top = b.y + b.head - 4, left = b.x + 6, right = b.x + b.w - 6, bottom = b.y + b.h;
   const cx = Math.max(left, Math.min(ball.x, right)), cy = Math.max(top, Math.min(ball.y, bottom));
   dx = ball.x - cx; dy = ball.y - cy; d = Math.hypot(dx, dy);
   if (d < ball.r) {
     const side = ball.x < b.x + b.w / 2 ? -1 : 1;
     ball.x = side < 0 ? left - ball.r - 0.5 : right + ball.r + 0.5;
+    hit();
     if (still) ball.vx = side * Math.max(Math.abs(ball.vx) * RULES.standBounce, 60);
     else ball.vx = side * Math.max(Math.abs(b.vx) * 1.1, 120);  // כדרור
     ball.vy = Math.min(ball.vy, -100);
@@ -352,7 +421,8 @@ function updateRival(dt) {
   target = Math.max(MID + 4, Math.min(home + opp.w, target)) - opp.w / 2;
 
   const diff = target - opp.x;
-  opp.vx = Math.abs(diff) < 6 ? 0 : Math.sign(diff) * RULES.rivalSpeed;
+  opp.vx = Math.abs(diff) < 6 ? 0 : Math.sign(diff) * rival.speed;
+  if (opp.charge >= 1) opp.armed = true;      // היריב מכין בעיטה מיוחדת כשהיא טעונה
   opp.face = -1;
   opp.run += Math.abs(opp.vx) * dt;
 
@@ -365,7 +435,7 @@ function updateRival(dt) {
   opp.think -= dt;
   const near = Math.abs(ball.x - (opp.x + opp.w / 2)) < 70;
   if (opp.onGround && near && ball.y < opp.y + 10 && ball.y > opp.y - 170 && opp.think <= 0) {
-    opp.vy = -RULES.rivalJump * (0.85 + Math.random() * 0.15);
+    opp.vy = -rival.jump * (0.85 + Math.random() * 0.15);
     opp.think = RULES.rivalThink + Math.random() * 0.5;
   }
   opp.vy += RULES.gravity * dt;
@@ -394,8 +464,12 @@ function update(dt) {
   if (timeLeft <= 0) { setState("end"); return; }
 
   const hero = TEAM[chosen];
+  // טעינת הבעיטה המיוחדת
+  player.charge = Math.min(1, player.charge + dt / chargeTime(hero));
+  opp.charge = Math.min(1, opp.charge + dt / chargeTime(rival));
   const dir = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
-  player.vx = dir * hero.speed;
+  const sprint = keys.Home || keys.Numpad7 ? RULES.sprint : 1;  // ריצה מהירה עם Home
+  player.vx = dir * hero.speed * sprint;
   if (dir) player.face = dir;
   player.run += Math.abs(player.vx) * dt;
   if (wantJump > 0 && player.onGround) { player.vy = -hero.jump; wantJump = 0; }
@@ -417,6 +491,8 @@ function update(dt) {
   }
 
   // הכדור: כמה צעדים קטנים בכל פריים, כדי שלא יעבור דרך דברים
+  if (ball.fire > 0) { trail.push({ x: ball.x, y: ball.y }); if (trail.length > 14) trail.shift(); }
+  else if (trail.length) trail.shift();
   const steps = 4;
   for (let i = 0; i < steps; i++) {
     moveBall(dt / steps);
@@ -525,16 +601,47 @@ function drawName(text, x, y, big, color) {
   ctx.fillText(text, x, y);
 }
 function drawBody(b, hero) {
-  drawHeroAt(hero, b.x + (b.w - HEAD) / 2, b.y, HEAD, b.face, b.run, !b.onGround, b.kickT > 0);
-  drawName(hero.name, b.x + b.w / 2, b.y - 8, false);
+  drawHeroAt(hero, b.x + (b.w - b.head) / 2, b.y, b.head, b.face, b.run, !b.onGround, b.kickT > 0);
+  drawName(STYLES[hero.style].icon + " " + hero.name, b.x + b.w / 2, b.y - 18, false);
+  // פס הטעינה של הבעיטה המיוחדת
+  const bw = 44, bx = b.x + b.w / 2 - bw / 2, by = b.y - 12;
+  ctx.fillStyle = "rgba(42,35,80,0.8)"; ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
+  ctx.fillStyle = b.armed ? "#ff7a1a" : b.charge >= 1 ? "#ffd166" : "#9fd3ff";
+  ctx.fillRect(bx, by, bw * b.charge, 5);
+  if (b.armed && Math.floor(performance.now() / 150) % 2) {
+    ctx.strokeStyle = "#ff7a1a"; ctx.lineWidth = 2; ctx.strokeRect(bx - 3, by - 3, bw + 6, 11);
+  }
+}
+// עילאי המרפא עומד בצד כשמשחקים נגד שפי
+function drawHelper() {
+  const size = 40, x = 26 * TILE + 28, y = 9 * TILE - size - 18;  // עומד על המשקוף של השער של שפי
+  drawHeroAt(HELPER, x, y, size, -1, 0, false, false);
+  drawName("💚 " + HELPER.name, x + size / 2, y - 6, false);
+  const t = performance.now() / 300;
+  for (let i = 0; i < 3; i++) {   // ניצוצות ירוקים
+    const a = t + i * 2.1;
+    ctx.fillStyle = "rgba(120,240,150," + (0.5 + 0.5 * Math.sin(a * 2)) + ")";
+    ctx.beginPath(); ctx.arc(x + size / 2 + Math.cos(a) * 30, y + size / 2 + Math.sin(a) * 20, 3, 0, Math.PI * 2); ctx.fill();
+  }
 }
 function drawBall() {
+  // כדור אש: זנב של להבות
+  for (let i = 0; i < trail.length; i++) {
+    const p = trail[i], k = (i + 1) / trail.length;
+    ctx.fillStyle = "rgba(255," + Math.floor(120 + 100 * k) + ",40," + (0.15 + 0.5 * k) + ")";
+    ctx.beginPath(); ctx.arc(p.x, p.y, ball.r * (0.4 + 0.8 * k), 0, Math.PI * 2); ctx.fill();
+  }
+  if (ball.fire > 0) {
+    const g = ctx.createRadialGradient(ball.x, ball.y, 4, ball.x, ball.y, ball.r * 2.2);
+    g.addColorStop(0, "rgba(255,240,120,0.9)"); g.addColorStop(1, "rgba(255,80,20,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r * 2.2, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.save();
   ctx.translate(ball.x, ball.y);
   ctx.rotate(ball.spin);
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = ball.fire > 0 ? "#ffe08a" : "#fff";
   ctx.beginPath(); ctx.arc(0, 0, ball.r, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#3a2d70";
+  ctx.fillStyle = ball.fire > 0 ? "#e2461c" : "#3a2d70";
   ctx.beginPath(); ctx.arc(0, 0, ball.r * 0.38, 0, Math.PI * 2); ctx.fill();
   for (let i = 0; i < 5; i++) {
     const a = i * Math.PI * 2 / 5;
@@ -584,9 +691,49 @@ function drawSelect() {
     ctx.strokeRect(x, y, CARD_W, 260);
     const size = 110, bob = on ? Math.sin(t * 5) * 5 : 0;
     drawHeroAt(TEAM[i], x + (CARD_W - size) / 2, y + 40 + bob, size, 1, 0, false, false);
-    drawName(TEAM[i].name, x + CARD_W / 2, y + 230, true);
+    drawName(TEAM[i].name, x + CARD_W / 2, y + 205, true);
+    drawName(STYLES[TEAM[i].style].icon + " " + STYLES[TEAM[i].style].he, x + CARD_W / 2, y + 240, false);
   }
   drawName("בוחרים עם החצים, ומתחילים (Enter)", canvas.width / 2, 450, false);
+}
+
+// ---------- מסך "מי נגד מה" ----------
+function nameOf(style) {
+  const c = TEAM.concat(RIVALS).find(ch => ch.style === style);
+  return c ? c.name : "";
+}
+function drawVersus() {
+  ctx.fillStyle = "rgba(40,30,90,0.7)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const me = TEAM[chosen];
+  drawName("מי נגד מה", MID, 50, true);
+  // השחקנים של המשחק הזה
+  drawHeroAt(me, 150, 80, 90, 1, 0, false, false);
+  drawName(STYLES[me.style].icon + " " + me.name, 195, 215, true);
+  drawHeroAt(rival, canvas.width - 240, 80, 90, -1, 0, false, false);
+  drawName(STYLES[rival.style].icon + " " + rival.name, canvas.width - 195, 215, true);
+  drawName("נגד", MID, 140, true);
+  if (rival.style === "smart") drawName("💚 עילאי עוזר לשפי לטעון מהר", MID, 180, false);
+  // הטבלה: הבעיטה המיוחדת של... עוברת את...
+  const rowH = 32, top = 250, w = 520, x = MID - w / 2;
+  ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.fillRect(x, top - 26, w, rowH * 6 + 32);
+  drawName("הבעיטה המיוחדת של…", x + w * 0.72, top - 4, false, "#ffd166");
+  drawName("עוברת את…", x + w * 0.25, top - 4, false, "#ffd166");
+  Object.keys(STYLES).forEach((st, i) => {
+    const y = top + 26 + i * rowH, S = STYLES[st], T = STYLES[S.beats];
+    const now = (st === me.style && S.beats === rival.style) || (st === rival.style && S.beats === me.style);
+    const mine = st === me.style || st === rival.style;
+    if (now) { ctx.fillStyle = "rgba(255,122,26,0.45)"; ctx.fillRect(x + 4, y - 22, w - 8, rowH - 2); }
+    else if (mine) { ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fillRect(x + 4, y - 22, w - 8, rowH - 2); }
+    drawName(S.icon + " " + nameOf(st) + " (" + S.he + ")", x + w * 0.72, y, false);
+    drawName("←", MID, y, false);
+    drawName(T.icon + " " + nameOf(S.beats) + " (" + T.he + ")", x + w * 0.25, y, false);
+  });
+  let line = "הבעיטות המיוחדות של שניכם לא עוברות אחד את השני";
+  if (STYLES[me.style].beats === rival.style) line = "🔥 כדור האש שלך עובר את " + rival.name + "!";
+  else if (STYLES[rival.style].beats === me.style) line = "זהירות: כדור האש של " + rival.name + " עובר אותך";
+  drawName(line, MID, top + rowH * 6 + 44, false, "#ffd166");
+  drawName("מתחילים (Enter) · חוזרים לבחירה (Esc)", MID, canvas.height - 14, false);
 }
 
 // ---------- מסך הסוף ----------
@@ -612,6 +759,8 @@ function draw() {
   drawGoals();
   drawTiles();
   if (state === "select") { drawSelect(); return; }
+  if (state === "versus") { drawVersus(); return; }
+  if (rival.style === "smart") drawHelper();
   drawBody(opp, rival);
   drawBody(player, TEAM[chosen]);
   drawBall();
