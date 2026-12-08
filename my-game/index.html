@@ -50,6 +50,8 @@ const RULES = {
   trickCurve: 900,    // החכמה: כמה חזק הבעיטה שלה מתעקמת באוויר
   trickTime: 0.45,    // החכמה: כמה זמן הכדור מתעקם
   sprint: 1.45,       // ריצה מהירה עם Home: פי כמה מהר
+  whooshVolume: 0.5,  // כמה חזק נשמע הווווש של כדור האש (אפס = שקט)
+  whooshTime: 0.9,    // כמה שניות נמשך הווווש
 };
 
 // ===================== מי נגד מה =====================
@@ -219,6 +221,37 @@ canvas.addEventListener("click", e => {
   else if (state === "end") setState("select");
 });
 
+// ===================== צלילים =====================
+// הדפדפן מרשה להשמיע צליל רק אחרי שהשחקן לחץ על משהו, אז פותחים את הרמקול בלחיצה הראשונה
+let audio = null;
+function wakeAudio() {
+  try {
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === "suspended") audio.resume();
+  } catch (err) { audio = null; }
+}
+addEventListener("keydown", wakeAudio);
+addEventListener("pointerdown", wakeAudio);
+// ווווווווווש: רעש של רוח שעולה ויורד, כמו משהו שטס מהר מאוד
+function playWhoosh() {
+  if (!audio || RULES.whooshVolume <= 0) return;
+  const t = audio.currentTime, len = RULES.whooshTime;
+  const buf = audio.createBuffer(1, Math.floor(audio.sampleRate * len), audio.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const noise = audio.createBufferSource(); noise.buffer = buf;
+  const filter = audio.createBiquadFilter(); filter.type = "bandpass"; filter.Q.value = 1.4;
+  filter.frequency.setValueAtTime(250, t);
+  filter.frequency.exponentialRampToValueAtTime(2600, t + len * 0.35);
+  filter.frequency.exponentialRampToValueAtTime(400, t + len);
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(RULES.whooshVolume, t + len * 0.25);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  noise.connect(filter); filter.connect(gain); gain.connect(audio.destination);
+  noise.start(t); noise.stop(t + len);
+}
+
 // ---------- תזוזה עם בדיקת התנגשות במשבצות ----------
 function hitsWall(x, y, w, h) {
   const c0 = Math.floor(x / TILE), c1 = Math.floor((x + w - 1) / TILE);
@@ -346,6 +379,7 @@ function kick(b, attackDir) {
     ball.vx = attackDir * RULES.specialPower * b.ch.kick;
     ball.vy = -RULES.specialLift;
     ball.fire = RULES.specialTime; ball.fireBy = b;
+    playWhoosh();
   } else {
     ball.vx = attackDir * RULES.kickPower * b.ch.kick;
     ball.vy = -RULES.kickLift;
