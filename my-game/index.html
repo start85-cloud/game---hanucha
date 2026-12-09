@@ -192,6 +192,18 @@ const HELPER = RIVALS[1];   // עילאי המרפא: כשמשחקים נגד ש
 let rival = RIVALS[0];
 let chosen = 0;             // מי נבחר
 
+// ===================== קרדיטים: מי יצר את המשחק =====================
+// כתבו כאן את השם שלכם, בין המירכאות
+const CREDITS = {
+  creator: "",
+  studio: "סטארטאפ קיד",
+  more: [
+    "🌥️ העולם: ממלכת העננים, מהערכה של סטארטאפ קיד",
+    "🧑 הדמויות: היזם והיזמית, מהערכה",
+    "🤖 נבנה בעזרת Claude",
+  ],
+};
+
 // ===================== שמירה: מטבעות וסקינים =====================
 // נשמר בדפדפן, ונשאר גם אחרי שסוגרים את המשחק
 const SAVE_KEY = "head-soccer-save";
@@ -221,8 +233,11 @@ function worn(catId) {
 }
 
 // ===================== מצבים =====================
-// "select" = בחירת שחקן, "shop" = חנות, "versus" = מי נגד מה, "play" = משחק, "end" = הזמן נגמר
-let state = "select";
+// "home" = דף הבית, "select" = בחירת שחקן, "shop" = חנות, "skins" = הסקינים שלי,
+// "versus" = מי נגד מה, "play" = משחק, "end" = הזמן נגמר
+let state = "home";
+let homeSel = 0;            // איזה כפתור מסומן בדף הבית
+let shopFrom = "home";      // לאן חוזרים מהחנות או מהסקינים
 let endTimer = 0;
 let lastPrize = 0;          // כמה מטבעות הרווחת במשחק האחרון
 let shopCat = 0, shopItem = 0, shopMsg = "";
@@ -243,7 +258,10 @@ function setState(next) {
     else if (goals.me === goals.rival) lastPrize += RULES.coinDraw;
     addCoins(lastPrize);
   }
-  if (next === "shop") shopMsg = "";
+  if (next === "shop" || next === "skins") {
+    if (state !== "shop" && state !== "skins") shopFrom = state;  // זוכרים מאיפה באנו
+    shopMsg = ""; shopCat = 0; shopItem = 0;
+  }
   state = next;
 }
 
@@ -270,27 +288,36 @@ let wantJump = 0;           // לחיצה על קפיצה נשמרת רגע קצ
 let wantKick = false;       // לחיצה על X
 addEventListener("keydown", e => {
   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code)) e.preventDefault();
+  if (e.code === "KeyR" && (state === "home" || state === "select")) {
+    // R פעמיים: מתחילים מההתחלה (המטבעות והסקינים מתאפסים)
+    const now = performance.now();
+    if (now - lastR < 800) { save = freshSave(save.earned); store(); lastR = 0; resetNote = 2; }
+    else lastR = now;
+  }
+  if (state === "home") {
+    if (e.code === "ArrowDown") homeSel = (homeSel + 1) % HOME_MENU.length;
+    if (e.code === "ArrowUp") homeSel = (homeSel + HOME_MENU.length - 1) % HOME_MENU.length;
+    if (e.code === "Enter" || e.code === "Space") setState(HOME_MENU[homeSel].go);
+    if (e.code === "KeyS") setState("shop");
+    return;
+  }
   if (state === "select") {
+    if (e.code === "Escape") { setState("home"); return; }
     if (e.code === "ArrowRight") chosen = (chosen + 1) % TEAM.length;
     if (e.code === "ArrowLeft") chosen = (chosen + TEAM.length - 1) % TEAM.length;
     if (e.code === "Enter" || e.code === "Space") setState("versus");
     if (e.code === "KeyS") setState("shop");
-    if (e.code === "KeyR") {
-      // R פעמיים: מתחילים מההתחלה (המטבעות והסקינים מתאפסים)
-      const now = performance.now();
-      if (now - lastR < 800) { save = freshSave(save.earned); store(); lastR = 0; resetNote = 2; }
-      else lastR = now;
-    }
     return;
   }
-  if (state === "shop") {
-    const items = SHOP[shopCat].items;
-    if (e.code === "ArrowDown") { shopCat = Math.min(SHOP.length - 1, shopCat + 1); shopItem = Math.min(shopItem, SHOP[shopCat].items.length - 1); shopMsg = ""; }
-    if (e.code === "ArrowUp") { shopCat = Math.max(0, shopCat - 1); shopItem = Math.min(shopItem, SHOP[shopCat].items.length - 1); shopMsg = ""; }
+  if (state === "shop" || state === "skins") {
+    const items = shopList(shopCat);
+    if (e.code === "ArrowDown") { shopCat = Math.min(SHOP.length - 1, shopCat + 1); shopItem = Math.min(shopItem, shopList(shopCat).length - 1); shopMsg = ""; }
+    if (e.code === "ArrowUp") { shopCat = Math.max(0, shopCat - 1); shopItem = Math.min(shopItem, shopList(shopCat).length - 1); shopMsg = ""; }
     if (e.code === "ArrowLeft") { shopItem = Math.min(items.length - 1, shopItem + 1); shopMsg = ""; }
     if (e.code === "ArrowRight") { shopItem = Math.max(0, shopItem - 1); shopMsg = ""; }
     if (e.code === "Enter" || e.code === "Space") buyOrWear(shopCat, shopItem);
-    if (e.code === "Escape" || e.code === "KeyS" || e.code === "Backspace") setState("select");
+    if (e.code === "Escape" || e.code === "Backspace") setState(shopFrom);
+    if (e.code === "KeyS") setState(state === "skins" ? "shop" : shopFrom);
     return;
   }
   if (state === "versus") {
@@ -314,15 +341,21 @@ addEventListener("keyup", e => { keys[e.code] = false; if (e.key === "Home") key
 canvas.addEventListener("click", e => {
   const rect = canvas.getBoundingClientRect();
   const x = (e.clientX - rect.left) * canvas.width / rect.width;
-  if (state === "select") {
+  if (state === "home") {
+    const y = (e.clientY - rect.top) * canvas.height / rect.height;
+    HOME_MENU.forEach((m, i) => {
+      const b = homeBtn(i);
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { homeSel = i; setState(m.go); }
+    });
+  } else if (state === "select") {
     const i = cardAt(x);
     const y = (e.clientY - rect.top) * canvas.height / rect.height;
     if (y >= SHOP_BTN.y && y <= SHOP_BTN.y + SHOP_BTN.h && x >= SHOP_BTN.x && x <= SHOP_BTN.x + SHOP_BTN.w) { setState("shop"); return; }
     if (i >= 0) { chosen = i; setState("versus"); }
-  } else if (state === "shop") {
+  } else if (state === "shop" || state === "skins") {
     const y = (e.clientY - rect.top) * canvas.height / rect.height;
-    if (y > canvas.height - 50 && x < 160) { setState("select"); return; }
-    for (let c = 0; c < SHOP.length; c++) for (let k = 0; k < SHOP[c].items.length; k++) {
+    if (y > canvas.height - 50 && x < 160) { setState(shopFrom); return; }
+    for (let c = 0; c < SHOP.length; c++) for (let k = 0; k < shopList(c).length; k++) {
       const bx = shopX(k), by = shopY(c);
       if (x >= bx && x <= bx + ITEM_W && y >= by && y <= by + ITEM_H) { shopCat = c; shopItem = k; buyOrWear(c, k); }
     }
@@ -849,9 +882,59 @@ function drawSelect() {
   drawCoins(canvas.width - 40, 50);
   if (resetNote > 0) drawName("התחלת מההתחלה: אין מטבעות וסקינים", MID, 128, false, "#ffd166");
   ctx.font = "12px system-ui"; ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.textAlign = "left";
-  ctx.fillText("מתחילים מההתחלה (R פעמיים)", 40, canvas.height - 14);
+  ctx.fillText("לדף הבית (Esc)", 40, canvas.height - 14);
 }
 let resetNote = 0;
+
+// ---------- דף הבית ----------
+const HOME_MENU = [
+  { he: "▶  כניסה למשחק", go: "select" },
+  { he: "🛍️  חנות",        go: "shop" },
+  { he: "👕  הסקינים שלי",  go: "skins" },
+];
+function homeBtn(i) { return { x: 470, y: 200 + i * 74, w: 300, h: 58 }; }
+function drawText(text, x, y, size, color, align) {
+  ctx.font = "bold " + size + "px system-ui"; ctx.textAlign = align || "right";
+  ctx.lineWidth = 4; ctx.strokeStyle = "#3a2d70"; ctx.strokeText(text, x, y);
+  ctx.fillStyle = color || "#fff"; ctx.fillText(text, x, y);
+}
+function drawHome() {
+  ctx.fillStyle = "rgba(40,30,90,0.35)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const t = performance.now() / 1000;
+  // הכותרת עם כדור שקופץ
+  ctx.save();
+  ctx.font = "bold 64px system-ui"; ctx.textAlign = "center";
+  ctx.lineWidth = 10; ctx.strokeStyle = "#3a2d70"; ctx.strokeText("כדורגל ראשים", 620, 120);
+  ctx.fillStyle = "#fff"; ctx.fillText("כדורגל ראשים", 620, 120);
+  ctx.restore();
+  drawBallAt(810, 62 - Math.abs(Math.sin(t * 3)) * 26, 16, worn("ball"));
+  drawCoins(canvas.width - 40, 50);
+  // הכפתורים
+  HOME_MENU.forEach((m, i) => {
+    const b = homeBtn(i), on = i === homeSel;
+    ctx.fillStyle = on ? "#ffd166" : "rgba(255,255,255,0.85)";
+    ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 16); ctx.fill();
+    if (on) { ctx.lineWidth = 4; ctx.strokeStyle = "#ff9ad5"; ctx.stroke(); }
+    ctx.font = "bold 24px system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#3a2d70";
+    ctx.fillText(m.he, b.x + b.w / 2, b.y + 38);
+  });
+  drawName("בוחרים עם החצים, ונכנסים (Enter)", 620, 450, false);
+  // השחקן שלך עם הסקינים, ליד הכפתורים
+  drawHeroAt(TEAM[chosen], 820, 330 + Math.sin(t * 4) * 4, 80, -1, 0, false, false, myLook());
+  // הקרדיטים, בצד
+  const px = 30, py = 150, pw = 380, ph = 300;
+  ctx.fillStyle = "rgba(42,35,80,0.82)";
+  ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 16); ctx.fill();
+  const right = px + pw - 20;
+  drawText("קרדיטים", right, py + 40, 24, "#ffd166");
+  drawText("🎮 יצר את המשחק: " + (CREDITS.creator || "(כאן יופיע השם שלך)"), right, py + 84, 17);
+  drawText("🏢 סטודיו: " + CREDITS.studio, right, py + 118, 17);
+  CREDITS.more.forEach((line, i) => drawText(line, right, py + 162 + i * 34, 15));
+  if (resetNote > 0) drawName("התחלת מההתחלה: אין מטבעות וסקינים", 620, 170, false, "#ffd166");
+  ctx.font = "12px system-ui"; ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.textAlign = "left";
+  ctx.fillText("מתחילים מההתחלה (R פעמיים)", 40, canvas.height - 14);
+}
 
 // ---------- סקינים: עזרים לציור ----------
 function myLook() { return { shirt: worn("shirt"), shoes: worn("shoes").color }; }
@@ -876,8 +959,11 @@ const ITEM_W = 120, ITEM_H = 74, ITEM_GAP = 12;
 const SHOP_BTN = { x: MID - 90, y: 470, w: 180, h: 40 };
 function shopX(k) { return canvas.width - 150 - (k + 1) * ITEM_W - k * ITEM_GAP; } // מימין לשמאל
 function shopY(c) { return 78 + c * (ITEM_H + 12); }
+// בחנות רואים הכול. ב"הסקינים שלי" רואים רק מה שיש לך
+function shopList(c) { return state === "skins" ? SHOP[c].items.filter(owns) : SHOP[c].items; }
 function buyOrWear(c, k) {
-  const cat = SHOP[c], item = cat.items[k];
+  const cat = SHOP[c], item = shopList(c)[k];
+  if (!item) return;
   if (owns(item)) {
     save.wear[cat.id] = item.id; store();
     shopMsg = "לבשת: " + item.he;
@@ -898,12 +984,15 @@ function drawCoins(x, y) {
 function drawShop() {
   ctx.fillStyle = "rgba(40,30,90,0.78)";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  drawName("🛍️ החנות", MID, 46, true);
+  const mine = state === "skins";
+  drawName(mine ? "👕 הסקינים שלי" : "🛍️ החנות", MID, 46, true);
   drawCoins(canvas.width - 40, 50);
+  if (mine && Object.keys(save.owned).length === 0)
+    drawName("עוד לא קנית סקינים. אפשר לקנות בחנות (S)", MID, 72, false, "#ffd166");
   SHOP.forEach((cat, c) => {
     const y = shopY(c);
     drawName(cat.he, canvas.width - 80, y + ITEM_H / 2 + 6, true, c === shopCat ? "#ffd166" : "#fff");
-    cat.items.forEach((item, k) => {
+    shopList(c).forEach((item, k) => {
       const x = shopX(k), on = c === shopCat && k === shopItem;
       const wearing = save.wear[cat.id] === item.id;
       ctx.fillStyle = wearing ? "rgba(255,209,102,0.35)" : "rgba(255,255,255,0.16)";
@@ -931,7 +1020,7 @@ function drawShop() {
   });
   if (shopMsg) drawName(shopMsg, MID, canvas.height - 26, true, "#ffd166");
   drawName("חזרה (Esc)", 80, canvas.height - 18, false);
-  drawName("קונים או לובשים (Enter)", canvas.width - 130, canvas.height - 18, false);
+  drawName(mine ? "לובשים (Enter) · לחנות (S)" : "קונים או לובשים (Enter)", canvas.width - 130, canvas.height - 18, false);
 }
 
 // ---------- מסך "מי נגד מה" ----------
@@ -996,9 +1085,10 @@ function draw() {
   else { ctx.fillStyle = "#7a6ac0"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   drawGoals();
   drawTiles();
+  if (state === "home") { drawHome(); return; }
   if (state === "select") { drawSelect(); return; }
   if (state === "versus") { drawVersus(); return; }
-  if (state === "shop") { drawShop(); return; }
+  if (state === "shop" || state === "skins") { drawShop(); return; }
   if (rival.style === "smart") drawHelper();
   drawBody(opp, rival);
   drawBody(player, TEAM[chosen]);
